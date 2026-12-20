@@ -1581,10 +1581,11 @@ Public Class SmdVpkUserControl
 			Return
 		End If
 		Dim isModel As Boolean = IsCompiledModel(en.Name)
+		Dim isAnimation As Boolean = IsAnimationResource(en.Name)
 		SetBusy(True)
 		Try
 			Using dlg As New FolderBrowserDialog()
-				dlg.Description = If(isModel, "选择 glTF 模型反编译输出文件夹", "选择 Source 2 反编译输出文件夹")
+				dlg.Description = If(isAnimation, "选择 glTF 动作反编译输出文件夹", If(isModel, "选择 glTF 模型反编译输出文件夹", "选择 Source 2 反编译输出文件夹"))
 				dlg.ShowNewFolderButton = True
 				Try
 					Dim initial As String = Path.GetDirectoryName(_vpkPath)
@@ -1597,9 +1598,13 @@ Public Class SmdVpkUserControl
 				Try
 					AppendLog("开始 VRF 反编译：" & en.Path)
 					Dim args As String = "-i " & QuoteArg(_vpkPath) & " -f " & QuoteArg(en.Path)
-					If isModel Then
+					If isModel OrElse isAnimation Then
 						args &= " -o " & QuoteArg(staging) & " --gltf_export_format glb --gltf_export_materials --gltf_export_animations -q"
-						AppendLog("  模式：Source 2 模型导出 glTF/GLB（含材质、动画）")
+						If isAnimation Then
+							AppendLog("  模式：Source 2 动作导出 glTF/GLB")
+						Else
+							AppendLog("  模式：Source 2 模型导出 glTF/GLB（含材质、动画）")
+						End If
 					Else
 						args &= " -d -o " & QuoteArg(staging) & " -q"
 						AppendLog("  模式：Source 2 资源反编译")

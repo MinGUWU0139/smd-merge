@@ -39,6 +39,7 @@ Windows 图形界面工具，采用 [ZeqMacaw/Crowbar](https://github.com/ZeqMac
 - 另存为、调用系统关联程序打开
 - 使用内嵌的 ValveResourceFormat 后端预览或反编译 Source 2 资源
 - `vmdl_c` 等模型可通过内嵌的 Source 2 Viewer 3D 渲染窗口查看（旋转 / 平移 / 缩放）
+- `vnmclip_c` / `vnmskel_c` 动画与骨架资源可直接反编译为 glTF/GLB（保留动画轨道），不再按普通资源输出文本/DMX
 
 ### 低完整性环境兼容
 
@@ -100,6 +101,11 @@ C:\Windows\Microsoft.NET\Framework\v4.0.30319\MSBuild.exe Crowbar.vbproj /t:Buil
 - Source 2 资源解析/渲染基于 [ValveResourceFormat](https://github.com/ValveResourceFormat/ValveResourceFormat)，许可与第三方声明见 [tools/third_party/ValveResourceFormat](tools/third_party/ValveResourceFormat)。
 
 ## 更新记录
+
+### v2.3.1（2026-12-20）
+
+- 修复动画反编译没有输出 GLB 的问题：`vnmclip_c` / `vnmskel_c` 现在使用 glTF/GLB 导出模式
+- 模型、动作、骨架均调用内嵌 VRF 的 glTF 导出器；动作文件输出 `.glb`
 
 ### v2.3.0（2026-12-20）
 
