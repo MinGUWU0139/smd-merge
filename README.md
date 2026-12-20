@@ -1,102 +1,110 @@
-# SMD 动画拼接工具
+# SMD 动画拼接工具（Crowbar 风格 UI · 内嵌 Source 2 工具链）
 
-一个图形界面小工具（单文件 exe），包含三个功能页签：
+Windows 图形界面工具，采用 [ZeqMacaw/Crowbar](https://github.com/ZeqMacaw/Crowbar) 的 WinForms 界面风格，提供 SMD 拼接、手臂合并、VPK / Source 2 资源查看与 3D 预览。
 
-- **动画拼接（三文件）**：把「主骨骼 / 机件动画 / 身体动画」三个 SMD 合成一个动画文件。
-- **手臂重定向**：把一套骨架的手臂动作转到另一套骨骼上。
-- **手臂合并（对齐绑定）**：把「手套 / 袖子」模型的骨骼挂到目标模型下，并把网格对齐到目标骨架的姿势。
+## 下载
 
-## 下载（Windows，免编译）
+- [下载最新版 smd_merge.exe](https://github.com/MinGUWU0139/smd-merge/releases/latest/download/smd_merge.exe)
 
-| 程序 | 说明 |
-| --- | --- |
-| [smd_merge.exe](https://github.com/MinGUWU0139/smd-merge/raw/main/bin/smd_merge.exe) | 图形界面版，含「动画拼接」「手臂重定向」「手臂合并」三个页签 |
+发布版是单个 EXE（约 122 MB）。`Source2Viewer`（3D 渲染器）、`VRF`（ValveResourceFormat 反编译后端）和 `smd_vpk`（VPK 读取器）都已内嵌在 EXE 里，不需要另外安装。
 
-> 仓库已公开，直接点上面的链接即可下载。
+> 发布版 EXE 超过 GitHub 普通仓库单文件 100 MB 的限制，所以放在 Releases 附件中。仓库里保留完整源码与编译时嵌入的资源。
+>
+> 两个较大的内嵌运行时在仓库里以 4 MiB 分卷保存（`*.gz.part001` 等），编译前先运行 `tools\reassemble_resources.ps1` 还原并校验 SHA-256。
 
 ## 功能
 
-- **三文件拼接**：主骨骼决定骨骼表，身体动画提供身体骨骼，机件动画提供枪械机件（滑套、弹匣、击锤等）
-- **放大倍数**：位置坐标整体缩放，旋转不变
-- **手臂重定向**：把一套骨架的手臂动作转到另一套骨骼上，目标模型静止姿势不变
-- **手臂合并**：把手套/袖子模型的网格和骨架合并到目标模型，可逐骨骼重定向让网格贴合目标姿势
-- 拖拽文件到窗口自动分类；回车直接开始；记住上次的路径
+### SMD 拼接
 
-## 目录
+- 三文件拼接：主骨骼（决定骨骼表）+ 机件动画 + 身体动画
+- 身体动画里存在的骨骼逐帧取身体动画
+- `slide / clip / hammer / silencer / trigger` 逐帧取机件动画
+- 其余骨骼保留主骨骼的静止值
+- 位置缩放倍数（旋转不变）
+- 输出为 6 位小数的 SMD
 
+### 手臂合并
+
+- 把手套 / 袖子模型的网格和骨骼挂到目标模型
+- 可选择逐骨骼世界矩阵重定向，让网格对齐目标骨架的当前姿势
+- 顶点权重里的骨骼下标同步重映射
+
+### VPK 查看器
+
+- 支持 VPK v1 / v2（含多分块文件与签名状态显示）
+- 文件夹树 + 当前目录文件列表，显示名称、解压后大小、数量、类型、扩展名、Archive
+- 搜索、后退 / 前进 / 上级
+- 提取选中、全部提取、CRC 校验
+- 内置预览（文本 / 图片 / 可识别资源，其余显示十六进制）
+- 另存为、调用系统关联程序打开
+- 使用内嵌的 ValveResourceFormat 后端预览或反编译 Source 2 资源
+- `vmdl_c` 等模型可通过内嵌的 Source 2 Viewer 3D 渲染窗口查看（旋转 / 平移 / 缩放）
+
+### 低完整性环境兼容
+
+如果工具以低完整性令牌运行（例如受限的自动化环境）：
+
+- 所选输出目录不可写时，自动改存到 `%USERPROFILE%\AppData\LocalLow\SMDTools\VrfOutput\<时间戳>_<文件名>`
+- VRF 暂存目录使用 `LocalLow\SMDTools\VrfPreview`
+- 3D 预览和解包临时文件也写入 `LocalLow\SMDTools`
+
+普通权限运行时，反编译仍优先写入用户选择的目录。
+
+### AI 指令接口
+
+支持 `--ai` 命令行协议，便于其他程序或 AI 进行结构化调用，详见 [docs/AI指令集.md](docs/AI指令集.md)。可用 `smd_merge.exe --ai --schema` 获取操作清单。
+
+## 仓库结构
+
+```text
+Crowbar.vbproj          VB.NET WinForms 工程
+Core/                   Crowbar 核心逻辑与启动入口（含 --ai 嵌入资源解析）
+Widgets/                Crowbar 页面与 SMD / VPK 用户控件
+My Project/             程序集信息与资源
+Resources/              图标、Crowbar 依赖及内嵌运行所需资源
+  smd_core.dll            AI 指令接口
+  smd_vpk.exe             VPK 读取辅助程序
+  smd_vrf.exe.gz          ValveResourceFormat 反编译后端（gzip）
+  smd_viewer3d.exe.gz     Source 2 3D 渲染器（gzip）
+  *.gz.part001 ...        上述两个运行时的仓库分卷（编译前还原为 .gz）
+tools/
+  reassemble_resources.ps1  合并分卷并校验两个内嵌运行时
+  smd_vpk/                smd_vpk 的 C# 源码
+  smd_core/               AI 指令接口源码
+  smd_viewer3d/           自定义 3D 视口窗体及其入口文件
+  low_integrity/          低完整性令牌启动工具源码（测试用）
+  third_party/            ValveResourceFormat 许可与声明
+docs/AI指令集.md          --ai 协议说明
+LICENSE                  Crowbar 上游许可（CC BY-SA 3.0）
 ```
-src/
-  smd_merge_gui.cs     图形界面（拼接 + 重定向 + 合并，三个页签）
-  smd_merge.cs         控制台版（仅拼接）
-  sleeve_retarget.cs   手臂动作重定向（供界面调用）
-  glove_attach.cs      手臂合并 / 对齐绑定（供界面调用）
-bin/
-  smd_merge.exe        编译好的图形界面版
-build.bat              编译
-run.bat                运行
-注意事项与声明.txt
-```
+
+`Resources/Source2Viewer.exe.gz` 是开发过程中遗留、当前构建未嵌入的官方 GUI 资源，不包含在本仓库里。
 
 ## 编译
 
-用 Windows 自带的 .NET Framework 编译器，不需要装 SDK：
+需要 Windows 自带的 .NET Framework 4.x 和 MSBuild（不需要安装 Visual Studio）：
 
 ```bat
-C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /platform:anycpu /optimize+ /out:smd_merge.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll src\smd_merge_gui.cs src\sleeve_retarget.cs src\glove_attach.cs
+rem 首次编译前，把 Resources 下的分卷还原为 .gz 并校验 SHA-256
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\reassemble_resources.ps1
+C:\Windows\Microsoft.NET\Framework\v4.0.30319\MSBuild.exe Crowbar.vbproj /t:Build /p:Configuration=Release /p:Platform=x86
 ```
 
-## 用法
+输出：`bin\x86\Release\smd_merge.exe`。
 
-### 页签 1：动画拼接
+也可以直接使用旧版 .NET Framework 编译器分别查看 `tools` 中的辅助源码。`Resources` 中还原出的两个 `.gz` 文件是构建时作为 EmbeddedResource 嵌入的预编译运行时，请保持原样；分卷文件在上游更新时需要同步重新生成。
 
-依次选「主骨骼」「机件动画」「身体动画」→ 填输出路径 → 放大倍数（1 = 不放大）→ 开始拼接。
+## 许可与声明
 
-命令行：
+- 本项目是 Crowbar 的修改版（UI、SMD 工具、VPK 与 Source 2 功能均已修改或新增），并非 Crowbar 官方版本；上游作者为 ZeqMacaw，见 [LICENSE](LICENSE)。
+- Source 2 资源解析/渲染基于 [ValveResourceFormat](https://github.com/ValveResourceFormat/ValveResourceFormat)，许可与第三方声明见 [tools/third_party/ValveResourceFormat](tools/third_party/ValveResourceFormat)。
 
-```bat
-smd_merge.exe --cli <主骨骼.smd> <机件动画.smd> <身体动画.smd> [输出.smd] [--scale N]
-```
+## 更新记录
 
-### 页签 2：手臂重定向
+### v2.3.0（2026-12-20）
 
-选「动作源」（含手臂动画的 SMD）和「目标骨架」（静止姿势 SMD）→ 填输出 → 开始重定向。
-
-命令行：
-
-```bat
-smd_merge.exe --retarget <动作源.smd> <目标骨架静止.smd> [输出.smd]
-```
-
-### 页签 3：手臂合并
-
-选「手套 / 袖子模型」（提供网格与骨架）和「目标骨架」（要挂到的模型）→ 勾选是否对齐 → 开始合并。
-
-命令行：
-
-```bat
-smd_merge.exe --attach <手套模型.smd> <目标骨架.smd> [输出.smd] [--no-align]
-```
-
-## 合并规则
-
-- 骨骼表（节点名、父子关系）用主骨骼文件的
-- 身体动画里有的骨骼，逐帧取身体动画
-- 机件骨骼（slide / clip / hammer / silencer / trigger）逐帧取机件动画
-- 其余骨骼保留主骨骼静止值（weapon / weapon_offset 必须保留：机件动画里的 weapon 是根节点，按名覆盖会把枪翻转）
-- 帧数 = min(机件帧数, 身体帧数)
-- `--scale N` 只缩放位置坐标，旋转不变
-
-## 手臂重定向
-
-在各自的静止姿势坐标系里套增量：`D = 源静止⁻¹ × 当前`，`目标世界 = 目标静止 × D`，再换算回局部。骨骼位置沿用目标骨架的静止偏移，第 0 帧与目标静止姿势一致。
-
-## 手臂合并
-
-- 输出节点表 = 目标模型全部骨骼 + 手套独有的骨盆/脊柱/脖子/锁骨等（挂到 `root_motion`）
-- 同名骨骼取目标模型的世界姿势；网格顶点按 `W_新 · W_旧⁻¹` 逐骨骼变换，法线只转不平移
-- 「对齐」时网格跟着目标骨架姿势走；不勾选则只改父子关系、保持手套原姿势
-- 顶点 links 里的骨骼下标会一起重映射
-
-## 坐标约定
-
-SMD 的欧拉角按 `R = Rz(rz) · Ry(ry) · Rx(rx)` 解释（Blender `XYZ` 导出）。
+- 重做到 Crowbar 风格的 WinForms 界面并恢复 SMD 拼接 / 手臂合并
+- 内嵌 ValveResourceFormat 后端与 Source 2 Viewer 3D 渲染器
+- VPK 查看器支持目录浏览、搜索、提取、校验、内置预览、另存为、系统打开、反编译和 3D 查看
+- 修复低完整性环境下 3D 预览、VPK 临时文件与 VRF 反编译目录访问被拒绝的问题，统一使用 `LocalLow\SMDTools`
+- 保留 `--ai` 指令接口

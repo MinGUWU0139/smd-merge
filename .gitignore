@@ -1,8 +1,12 @@
-# 编译产物（根目录的 exe 不收录，bin/ 里的发布版要收录）
-/*.exe
-/*.pdb
-obj/
-
-# 测试与导出文件
-*.smd
+# Visual Studio / MSBuild outputs
+.vs/
+**/bin/
+**/obj/
+*.user
+*.suo
+*.pdb
 *.log
+
+# Local test output
+TestResults/
+*.tmp
