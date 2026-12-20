@@ -393,7 +393,7 @@ Public Class SmdVpkUserControl
 		btnAdvanced = New Button()
 		btnAdvanced.Text = "用系统程序打开"
 		btnAdvanced.Location = New Point(552, 444)
-		btnAdvanced.Size = New Size(132, 26)
+		btnAdvanced.Size = New Size(120, 26)
 		btnAdvanced.Anchor = AnchorStyles.Bottom Or AnchorStyles.Left
 		btnAdvanced.UseVisualStyleBackColor = True
 		btnAdvanced.Enabled = False
@@ -403,7 +403,7 @@ Public Class SmdVpkUserControl
 		btnDecompile = New Button()
 		btnDecompile.Text = "反编译..."
 		btnDecompile.Location = New Point(684, 444)
-		btnDecompile.Size = New Size(88, 26)
+		btnDecompile.Size = New Size(108, 26)
 		btnDecompile.Anchor = AnchorStyles.Bottom Or AnchorStyles.Left
 		btnDecompile.UseVisualStyleBackColor = True
 		btnDecompile.Enabled = False
@@ -528,8 +528,8 @@ Public Class SmdVpkUserControl
 		btnVerify.Size = New Size(100, 28)
 		btnPreview.Size = New Size(100, 28)
 		btnSaveAs.Size = New Size(100, 28)
-		btnAdvanced.Size = New Size(132, 28)
-		btnDecompile.Size = New Size(88, 28)
+		btnAdvanced.Size = New Size(120, 28)
+		btnDecompile.Size = New Size(108, 28)
 
 		If logGroup IsNot Nothing Then
 			Me.Controls.Remove(logGroup)
@@ -786,6 +786,17 @@ Public Class SmdVpkUserControl
 		Return Path.GetExtension(Path.GetFileName(name)).Equals(".vnmclip_c", StringComparison.OrdinalIgnoreCase)
 	End Function
 
+	Private Shared Function FolderHasAnimationClip(ByVal folder As VpkFolderData) As Boolean
+		If folder Is Nothing Then Return False
+		For Each en As VpkEntryData In folder.Files
+			If IsAnimationClipResource(en.Name) Then Return True
+		Next
+		For Each child As VpkFolderData In folder.ChildFolders.Values
+			If FolderHasAnimationClip(child) Then Return True
+		Next
+		Return False
+	End Function
+
 	Private Shared Function CopyDirectoryTree(ByVal sourceDir As String, ByVal targetDir As String) As Integer
 		Directory.CreateDirectory(targetDir)
 		Dim copied As Integer = 0
@@ -894,6 +905,22 @@ Public Class SmdVpkUserControl
 		Dim loaded As Boolean = _loaded AndAlso Not busy
 		Dim hasSel As Boolean = loaded AndAlso listFiles.SelectedItems.Count > 0
 		Dim hasFile As Boolean = loaded AndAlso SelectedEntry() IsNot Nothing
+		Dim compiledSelected As Integer = 0
+		Dim folderSelected As Boolean = False
+		Dim animationSelected As Boolean = False
+		For Each it As ListViewItem In listFiles.SelectedItems
+			Dim en As VpkEntryData = TryCast(it.Tag, VpkEntryData)
+			If en IsNot Nothing Then
+				If IsCompiledResource(en.Name) Then compiledSelected += 1
+				If IsAnimationClipResource(en.Name) Then animationSelected = True
+			Else
+				Dim folder As VpkFolderData = TryCast(it.Tag, VpkFolderData)
+				If folder IsNot Nothing Then
+					folderSelected = True
+					If FolderHasAnimationClip(folder) Then animationSelected = True
+				End If
+			End If
+		Next
 		btnExtractSel.Enabled = loaded AndAlso hasSel
 		btnExtractAll.Enabled = loaded AndAlso _entries.Count > 0
 		btnVerify.Enabled = loaded
@@ -905,8 +932,9 @@ Public Class SmdVpkUserControl
 		End If
 		btnSaveAs.Enabled = hasFile
 		btnAdvanced.Enabled = hasFile
-		btnDecompile.Enabled = hasFile AndAlso IsCompiledResource(Path.GetFileName(SelectedEntry().Name))
-		chkAnimationAudio.Enabled = hasFile AndAlso IsAnimationClipResource(SelectedEntry().Name)
+		btnDecompile.Enabled = loaded AndAlso (compiledSelected > 0 OrElse folderSelected)
+		btnDecompile.Text = If(compiledSelected > 1, "批量反编译...", "反编译...")
+		chkAnimationAudio.Enabled = loaded AndAlso animationSelected
 		btnClearSearch.Enabled = loaded AndAlso txtSearch.TextLength > 0
 		btnBack.Enabled = loaded AndAlso _backStack.Count > 0
 		btnForward.Enabled = loaded AndAlso _forwardStack.Count > 0
@@ -1927,13 +1955,154 @@ Public Class SmdVpkUserControl
 		Return qcPath
 	End Function
 
+	Private Sub CollectCompiledTargets(ByVal folder As VpkFolderData, ByVal targets As List(Of VpkEntryData), ByVal seen As HashSet(Of String), ByRef skipped As Integer)
+		If folder Is Nothing Then Return
+		For Each en As VpkEntryData In folder.Files
+			If IsCompiledResource(en.Name) Then
+				If seen.Add(en.Path) Then targets.Add(en)
+			Else
+				skipped += 1
+			End If
+		Next
+		For Each child As VpkFolderData In folder.ChildFolders.Values
+			CollectCompiledTargets(child, targets, seen, skipped)
+		Next
+	End Sub
+
+	Private Function GetSelectedDecompileTargets(ByRef skipped As Integer) As List(Of VpkEntryData)
+		Dim targets As New List(Of VpkEntryData)()
+		Dim seen As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+		For Each it As ListViewItem In listFiles.SelectedItems
+			Dim en As VpkEntryData = TryCast(it.Tag, VpkEntryData)
+			If en IsNot Nothing Then
+				If IsCompiledResource(en.Name) Then
+					If seen.Add(en.Path) Then targets.Add(en)
+				Else
+					skipped += 1
+				End If
+			Else
+				Dim folder As VpkFolderData = TryCast(it.Tag, VpkFolderData)
+				If folder IsNot Nothing Then CollectCompiledTargets(folder, targets, seen, skipped)
+			End If
+		Next
+		targets.Sort(Function(a, b) String.Compare(a.Path, b.Path, StringComparison.OrdinalIgnoreCase))
+		Return targets
+	End Function
+
+	Private Shared Function FindBatchFallbackDir() As String
+		Dim fallback As String = Path.Combine(GetWritableToolsRoot(), "VrfOutput", DateTime.Now.ToString("yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture) & "_batch")
+		Directory.CreateDirectory(fallback)
+		Return fallback
+	End Function
+
+	Private Function DecompileBatchCore(ByVal targets As List(Of VpkEntryData), ByVal requestedOutDir As String, ByVal exportAudio As Boolean, ByRef finalDir As String, ByRef copiedFiles As Integer, ByRef failures As List(Of String)) As Integer
+		finalDir = requestedOutDir
+		copiedFiles = 0
+		failures = New List(Of String)()
+		Dim succeeded As Integer = 0
+		Dim fallbackUsed As Boolean = False
+		Try
+			Directory.CreateDirectory(finalDir)
+		Catch ex As Exception
+			finalDir = FindBatchFallbackDir()
+			fallbackUsed = True
+			AppendLog("所选目录不可写：" & ex.Message)
+			AppendLog("已自动改存至可写目录：" & finalDir)
+		End Try
+		AppendLog("开始批量反编译 " & targets.Count.ToString("N0", CultureInfo.InvariantCulture) & " 个 Source 2 编译资源 → " & finalDir)
+		For idx As Integer = 0 To targets.Count - 1
+			Dim en As VpkEntryData = targets(idx)
+			Dim progressPrefix As String = "[" & (idx + 1).ToString(CultureInfo.InvariantCulture) & "/" & targets.Count.ToString(CultureInfo.InvariantCulture) & "] "
+			lblInfo.Text = "正在批量反编译 (" & (idx + 1).ToString(CultureInfo.InvariantCulture) & "/" & targets.Count.ToString(CultureInfo.InvariantCulture) & ")：" & en.Path
+			lblInfo.Refresh()
+			Application.DoEvents()
+			Dim staging As String = ""
+			Try
+				staging = CreateVrfTempDir("smd_vrf_batch_")
+				AppendLog(progressPrefix & en.Path)
+				Dim isModel As Boolean = IsCompiledModel(en.Name)
+				Dim isAnimation As Boolean = IsAnimationResource(en.Name)
+				Dim isClip As Boolean = IsAnimationClipResource(en.Name)
+				Dim args As String = "-i " & QuoteArg(_vpkPath) & " -f " & QuoteArg(en.Path)
+				If isModel OrElse isAnimation Then
+					args &= " -o " & QuoteArg(staging) & " --gltf_export_format glb --gltf_export_materials --gltf_export_animations -q"
+					If isAnimation Then
+						AppendLog("  模式：Source 2 动作导出 glTF/GLB")
+						If isClip AndAlso exportAudio Then AppendLog("  选项：同时导出动作音频（WAV + audio_events.json + 起源1 QC 片段）")
+					Else
+						AppendLog("  模式：Source 2 模型导出 glTF/GLB（含材质、动画）")
+					End If
+				Else
+					args &= " -d -o " & QuoteArg(staging) & " -q"
+					AppendLog("  模式：Source 2 资源反编译")
+				End If
+				Dim stdOut As String = ""
+				Dim stdErr As String = ""
+				Dim code As Integer = RunVrfBackend(args, stdOut, stdErr)
+				If code <> 0 Then
+					failures.Add(en.Path & "（退出码 " & code.ToString(CultureInfo.InvariantCulture) & "）")
+					AppendLog(progressPrefix & "失败，退出码：" & code.ToString(CultureInfo.InvariantCulture))
+					LogVrfOutput("  VRF: ", stdOut)
+					LogVrfOutput("  VRF 错误: ", stdErr)
+					Continue For
+				End If
+				If isAnimation AndAlso isClip AndAlso exportAudio Then
+					Try
+						ExportAnimationAudioToStaging(en, staging)
+					Catch audioEx As Exception
+						AppendLog("  动作音频导出失败（GLB 已导出）：" & audioEx.Message)
+					End Try
+				End If
+				Try
+					copiedFiles += CopyDirectoryTree(staging, finalDir)
+				Catch copyEx As Exception
+					If Not fallbackUsed AndAlso finalDir.Equals(requestedOutDir, StringComparison.OrdinalIgnoreCase) Then
+						finalDir = FindBatchFallbackDir()
+						fallbackUsed = True
+						AppendLog("所选目录不可写：" & copyEx.Message)
+						AppendLog("已自动改存至可写目录：" & finalDir)
+						copiedFiles += CopyDirectoryTree(staging, finalDir)
+					Else
+						Throw
+					End If
+				End Try
+				succeeded += 1
+				AppendLog(progressPrefix & "完成")
+			Catch ex As Exception
+				failures.Add(en.Path & "（" & ex.Message & "）")
+				AppendLog(progressPrefix & "失败：" & ex.Message)
+			Finally
+				If staging.Length > 0 Then
+					Try
+						Directory.Delete(staging, True)
+					Catch
+					End Try
+				End If
+			End Try
+		Next
+		Return succeeded
+	End Function
+
 	Private Sub OnDecompileSelected(ByVal sender As Object, ByVal e As EventArgs)
 		If _loading OrElse Not _loaded Then Return
-		Dim en As VpkEntryData = SelectedEntry()
-		If en Is Nothing Then
-			ShowWarn("请先在列表里选中要反编译的文件。")
+		Dim skipped As Integer = 0
+		Dim targets As List(Of VpkEntryData) = GetSelectedDecompileTargets(skipped)
+		If targets.Count = 0 Then
+			If listFiles.SelectedItems.Count = 0 Then
+				ShowWarn("请先在列表里选中要反编译的文件。")
+			Else
+				ShowWarn("选中的项目里没有可反编译的 Source 2 编译资源（.v*_c）。" & vbCrLf & "普通文件可改用 [提取选中] 或 [另存为]。")
+			End If
 			Return
 		End If
+		If targets.Count > 1 Then
+			DecompileBatch(targets, skipped)
+			Return
+		End If
+		DecompileSingleEntry(targets(0))
+	End Sub
+
+	Private Sub DecompileSingleEntry(ByVal en As VpkEntryData)
 		If Not IsCompiledResource(en.Name) Then
 			ShowWarn("所选文件不是 Source 2 编译资源。" & vbCrLf & "支持 .vmdl_c、.vmat_c、.vtex_c 等 VRF 可反编译资源；普通文件可另存后用系统程序打开。")
 			Return
@@ -2017,6 +2186,52 @@ Public Class SmdVpkUserControl
 			ShowWarn("VRF 反编译失败：" & ex.Message)
 		Finally
 			SetBusy(False)
+		End Try
+	End Sub
+
+	Private Sub DecompileBatch(ByVal targets As List(Of VpkEntryData), ByVal skipped As Integer)
+		SetBusy(True)
+		Try
+			Using dlg As New FolderBrowserDialog()
+				dlg.Description = "选择批量反编译输出根文件夹（保留 VPK 内部目录结构）"
+				dlg.ShowNewFolderButton = True
+				Try
+					Dim initial As String = Path.GetDirectoryName(_vpkPath)
+					If initial IsNot Nothing AndAlso Directory.Exists(initial) Then dlg.SelectedPath = initial
+				Catch
+				End Try
+				If dlg.ShowDialog(Me.FindForm()) <> DialogResult.OK Then Return
+				Dim outDir As String = dlg.SelectedPath
+				Dim confirm As String = "将批量反编译 " & targets.Count.ToString("N0", CultureInfo.InvariantCulture) & " 个 Source 2 编译资源。"
+				If skipped > 0 Then confirm &= vbCrLf & "忽略 " & skipped.ToString("N0", CultureInfo.InvariantCulture) & " 个非编译条目。"
+				confirm &= vbCrLf & "保留 VPK 内部目录结构，同名文件会被覆盖。" & vbCrLf & vbCrLf & "输出目录：" & outDir & vbCrLf & vbCrLf & "是否继续？"
+				If MessageBox.Show(Me.FindForm(), confirm, "批量反编译", MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then Return
+				AppendLog("=== 批量反编译：" & targets.Count.ToString("N0", CultureInfo.InvariantCulture) & " 个编译资源 ===")
+				If chkAnimationAudio.Checked Then AppendLog("  已启用：动作片段同时导出对应音频与起源1 QC 片段")
+				Dim finalDir As String = ""
+				Dim copiedFiles As Integer = 0
+				Dim failures As List(Of String) = Nothing
+				Dim succeeded As Integer = DecompileBatchCore(targets, outDir, chkAnimationAudio.Checked, finalDir, copiedFiles, failures)
+				Dim failed As Integer = targets.Count - succeeded
+				Dim summary As String = "批量反编译结束：成功 " & succeeded.ToString("N0", CultureInfo.InvariantCulture) & " 个，失败 " & failed.ToString("N0", CultureInfo.InvariantCulture) & " 个"
+				If skipped > 0 Then summary &= "，忽略 " & skipped.ToString("N0", CultureInfo.InvariantCulture) & " 个非编译条目"
+				summary &= "；共输出 " & copiedFiles.ToString("N0", CultureInfo.InvariantCulture) & " 个文件。" & vbCrLf & "输出目录：" & finalDir
+				AppendLog(summary.Replace(vbCrLf, " "))
+				For Each failure As String In failures
+					AppendLog("  失败：" & failure)
+				Next
+				If failed > 0 Then
+					summary &= vbCrLf & vbCrLf & "失败明细：" & vbCrLf & String.Join(vbCrLf, failures.GetRange(0, Math.Min(10, failures.Count)).ToArray())
+					If failures.Count > 10 Then summary &= vbCrLf & "……其余失败项见操作日志。"
+				End If
+				MessageBox.Show(Me.FindForm(), summary, "批量反编译", MessageBoxButtons.OK, If(failed = 0, MessageBoxIcon.Information, MessageBoxIcon.Warning))
+			End Using
+		Catch ex As Exception
+			AppendLog("批量反编译失败：" & ex.Message)
+			ShowWarn("批量反编译失败：" & ex.Message)
+		Finally
+			SetBusy(False)
+			If Not _showingSearch Then UpdateFolderSummary()
 		End Try
 	End Sub
 

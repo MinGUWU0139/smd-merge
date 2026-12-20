@@ -1,6 +1,6 @@
 # SMD 动画拼接工具（Crowbar 风格 UI · 内嵌 Source 2 工具链）
 
-Windows 图形界面工具，采用 [ZeqMacaw/Crowbar](https://github.com/ZeqMacaw/Crowbar) 的 WinForms 界面风格，提供 SMD 拼接、手臂合并、VPK / Source 2 资源查看与 3D 预览。
+Windows 图形界面工具，采用 [ZeqMacaw/Crowbar](https://github.com/ZeqMacaw/Crowbar) 的 WinForms 界面风格，提供 SMD 拼接、手臂合并、GLB 动作转 SMD、VPK / Source 2 资源查看与 3D 预览。
 
 ## 下载
 
@@ -28,6 +28,15 @@ Windows 图形界面工具，采用 [ZeqMacaw/Crowbar](https://github.com/ZeqMac
 - 把手套 / 袖子模型的网格和骨骼挂到目标模型
 - 可选择逐骨骼世界矩阵重定向，让网格对齐目标骨架的当前姿势
 - 顶点权重里的骨骼下标同步重映射
+
+### GLB 转 SMD
+
+- 将 Source 2 Viewer 导出的 viewmodel / weapon 双 skin GLB 动作转换回 Source 1 SMD（GLB 需包含两个 skin 与动画通道）
+- 每个 GLB 生成 `viewmodel` 动画、`weapon` 机件动画和静止姿势合并模型三份 SMD
+- 可设置采样帧率（FPS，默认 24），按该帧率对 GLB 的平移 / 旋转 / 缩放轨道采样并输出 6 位小数
+- 支持文件多选、输入 `|` 分隔的多个路径，以及“添加文件夹”递归扫描子目录
+- 批量模式为每个 GLB 建立单独输出子目录；同名文件自动追加 `_2`、`_3` 等后缀
+- 无效或找不到的输入会跳过并提示；单个文件失败不中断其余任务，结束后汇总成功与失败数量
 
 ### VPK 查看器
 
@@ -65,6 +74,7 @@ Widgets/                Crowbar 页面与 SMD / VPK 用户控件
 My Project/             程序集信息与资源
 Resources/              图标、Crowbar 依赖及内嵌运行所需资源
   smd_core.dll            AI 指令接口
+  glb2smd.dll             GLB 动作转 SMD 转换器（内嵌资源）
   smd_vpk.exe             VPK 读取辅助程序
   smd_vrf.exe.gz          ValveResourceFormat 反编译后端（gzip）
   smd_viewer3d.exe.gz     Source 2 3D 渲染器（gzip）
@@ -73,6 +83,7 @@ tools/
   reassemble_resources.ps1  合并分卷并校验两个内嵌运行时
   smd_vpk/                smd_vpk 的 C# 源码
   smd_core/               AI 指令接口源码
+  glb_to_smd/             GLB 转 SMD 源码（GlbToSmd.cs）
   smd_viewer3d/           自定义 3D 视口窗体及其入口文件
   low_integrity/          低完整性令牌启动工具源码（测试用）
   third_party/            ValveResourceFormat 许可与声明
@@ -102,6 +113,13 @@ C:\Windows\Microsoft.NET\Framework\v4.0.30319\MSBuild.exe Crowbar.vbproj /t:Buil
 - Source 2 资源解析/渲染基于 [ValveResourceFormat](https://github.com/ValveResourceFormat/ValveResourceFormat)，许可与第三方声明见 [tools/third_party/ValveResourceFormat](tools/third_party/ValveResourceFormat)。
 
 ## 更新记录
+
+### v2.3.4（2026-12-20）
+
+- 新增“GLB 转 SMD”页签：将导出的 GLB 动作转回 viewmodel、weapon 动画 SMD 与静止合并模型
+- 支持设置采样 FPS，并以逐帧 TRS 重建骨骼动画；修复合并静止 SMD 缺少 `end` 导致 Blender 导入报错的问题
+- 支持批量转换：多选文件、添加文件夹（可选包含子文件夹）、按 `|` 分隔输入、每文件独立输出子目录与重名自动编号
+- 批量任务逐文件报告进度，无效项跳过、失败不中断，完成后汇总结果
 
 ### v2.3.3（2026-12-20）
 

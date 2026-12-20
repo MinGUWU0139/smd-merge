@@ -34,6 +34,10 @@ Public Class MainForm
 		attachPage.BackColor = SystemColors.Control
 		attachPage.Controls.Add(New SmdAttachUserControl())
 
+		Dim glbPage As New TabPage("GLB 转 SMD")
+		glbPage.BackColor = SystemColors.Control
+		glbPage.Controls.Add(New SmdGlbUserControl())
+
 		Dim vpkPage As New TabPage("VPK 查看器")
 		vpkPage.BackColor = SystemColors.Control
 		vpkPage.Controls.Add(New SmdVpkUserControl())
@@ -43,6 +47,7 @@ Public Class MainForm
 		Me.MainTabControl.TabPages.Clear()
 		Me.MainTabControl.TabPages.Add(mergePage)
 		Me.MainTabControl.TabPages.Add(attachPage)
+		Me.MainTabControl.TabPages.Add(glbPage)
 		Me.MainTabControl.TabPages.Add(vpkPage)
 		Me.Text = "SMD 动画拼接工具 v2.2"
 		Try

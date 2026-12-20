@@ -116,6 +116,15 @@ Module Main
 				End If
 			End Using
 			Return Nothing
+		ElseIf desiredAssembly.Name = "glb2smd" Then
+			Using embedded As Stream = Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("glb2smd.dll")
+				If embedded IsNot Nothing Then
+					Dim bytes(CInt(embedded.Length) - 1) As Byte
+					embedded.Read(bytes, 0, bytes.Length)
+					Return Reflection.Assembly.Load(bytes)
+				End If
+			End Using
+			Return Nothing
 		Else
 			Return Nothing
 		End If
