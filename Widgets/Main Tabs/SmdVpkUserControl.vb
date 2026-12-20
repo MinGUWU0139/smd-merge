@@ -36,6 +36,14 @@ Public Class SmdVpkUserControl
 		Public TotalCount As Integer
 	End Class
 
+	Private Class AnimationSoundEventData
+		Public StartFrame As Double
+		Public DurationFrames As Double
+		Public Name As String = ""
+		Public Relevance As String = ""
+		Public Files As New List(Of String)()
+	End Class
+
 	Private Const ImgFolder As Integer = 0
 	Private Const ImgRoot As Integer = 1
 	Private Const ImgGeneric As Integer = 2
@@ -62,6 +70,7 @@ Public Class SmdVpkUserControl
 	Private btnSaveAs As Button
 	Private btnAdvanced As Button
 	Private btnDecompile As Button
+	Private chkAnimationAudio As CheckBox
 	Private fileMenu As ContextMenuStrip
 	Private treeMenu As ContextMenuStrip
 	Private sortCol As Integer = 0
@@ -157,10 +166,20 @@ Public Class SmdVpkUserControl
 		AddLabel(gFile, "VPK 文件：", 14, 26)
 		txtVpk = New TextBox()
 		txtVpk.Location = New Point(132, 23)
-		txtVpk.Size = New Size(496, 22)
+		txtVpk.Size = New Size(290, 22)
 		txtVpk.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
 		AddHandler txtVpk.KeyDown, AddressOf OnVpkKeyDown
 		gFile.Controls.Add(txtVpk)
+
+		chkAnimationAudio = New CheckBox()
+		chkAnimationAudio.Text = "同时导出动作音频"
+		chkAnimationAudio.AutoSize = False
+		chkAnimationAudio.Location = New Point(432, 25)
+		chkAnimationAudio.Size = New Size(188, 20)
+		chkAnimationAudio.Anchor = AnchorStyles.Top Or AnchorStyles.Right
+		chkAnimationAudio.UseVisualStyleBackColor = True
+		chkAnimationAudio.Enabled = False
+		gFile.Controls.Add(chkAnimationAudio)
 
 		Dim btnBrowse As New Button()
 		btnBrowse.Text = "浏览..."
@@ -763,6 +782,10 @@ Public Class SmdVpkUserControl
 		Return ext.Equals(".vnmclip_c", StringComparison.OrdinalIgnoreCase) OrElse ext.Equals(".vnmskel_c", StringComparison.OrdinalIgnoreCase)
 	End Function
 
+	Private Shared Function IsAnimationClipResource(ByVal name As String) As Boolean
+		Return Path.GetExtension(Path.GetFileName(name)).Equals(".vnmclip_c", StringComparison.OrdinalIgnoreCase)
+	End Function
+
 	Private Shared Function CopyDirectoryTree(ByVal sourceDir As String, ByVal targetDir As String) As Integer
 		Directory.CreateDirectory(targetDir)
 		Dim copied As Integer = 0
@@ -862,6 +885,7 @@ Public Class SmdVpkUserControl
 			Dim b As Button = TryCast(c, Button)
 			If b IsNot Nothing Then b.Enabled = (Not busy)
 		Next
+		chkAnimationAudio.Enabled = Not busy
 		If Not busy Then RefreshButtons()
 	End Sub
 
@@ -882,6 +906,7 @@ Public Class SmdVpkUserControl
 		btnSaveAs.Enabled = hasFile
 		btnAdvanced.Enabled = hasFile
 		btnDecompile.Enabled = hasFile AndAlso IsCompiledResource(Path.GetFileName(SelectedEntry().Name))
+		chkAnimationAudio.Enabled = hasFile AndAlso IsAnimationClipResource(SelectedEntry().Name)
 		btnClearSearch.Enabled = loaded AndAlso txtSearch.TextLength > 0
 		btnBack.Enabled = loaded AndAlso _backStack.Count > 0
 		btnForward.Enabled = loaded AndAlso _forwardStack.Count > 0
@@ -1569,6 +1594,267 @@ Public Class SmdVpkUserControl
 		End Try
 	End Sub
 
+	Private Shared Sub AddUniqueValue(ByVal list As List(Of String), ByVal value As String)
+		For Each existing As String In list
+			If existing.Equals(value, StringComparison.OrdinalIgnoreCase) Then Return
+		Next
+		list.Add(value)
+	End Sub
+
+	Private Shared Function ReadBraceBlock(ByVal text As String, ByVal openIndex As Integer) As String
+		Dim depth As Integer = 0
+		Dim inString As Boolean = False
+		Dim escaped As Boolean = False
+		For i As Integer = openIndex To text.Length - 1
+			Dim ch As Char = text(i)
+			If inString Then
+				If escaped Then
+					escaped = False
+				ElseIf ch = "\"c Then
+					escaped = True
+				ElseIf ch = ControlChars.Quote Then
+					inString = False
+				End If
+			ElseIf ch = ControlChars.Quote Then
+				inString = True
+			ElseIf ch = "{"c Then
+				depth += 1
+			ElseIf ch = "}"c Then
+				depth -= 1
+				If depth = 0 Then Return text.Substring(openIndex, i - openIndex + 1)
+			End If
+		Next
+		Return ""
+	End Function
+
+	Private Shared Function GetSoundEventDefinition(ByVal text As String, ByVal eventName As String) As String
+		Dim escapedName As String = Regex.Escape(eventName)
+		Dim pattern As String = "(?m)^[ \t]*" & escapedName & "[ \t]*=[ \t]*\r?\n?[ \t]*\{"
+		Dim m As Match = Regex.Match(text, pattern)
+		If Not m.Success Then
+			pattern = "(?m)^[ \t]*""" & escapedName & """[ \t]*=[ \t]*\r?\n?[ \t]*\{"
+			m = Regex.Match(text, pattern)
+		End If
+		If Not m.Success Then Return ""
+		Dim openIndex As Integer = text.IndexOf("{"c, m.Index)
+		If openIndex < 0 Then Return ""
+		Return ReadBraceBlock(text, openIndex)
+	End Function
+
+	Private Shared Function ParseAnimationSoundEvents(ByVal clipText As String) As List(Of AnimationSoundEventData)
+		Dim result As New List(Of AnimationSoundEventData)()
+		Dim current As AnimationSoundEventData = Nothing
+		For Each rawLine As String In clipText.Replace(vbCrLf, vbLf).Split(ControlChars.Lf)
+			Dim line As String = rawLine.Trim()
+			If current Is Nothing Then
+				If line.StartsWith("_class = """, StringComparison.Ordinal) AndAlso line.IndexOf("Sound", StringComparison.OrdinalIgnoreCase) >= 0 Then
+					current = New AnimationSoundEventData()
+				End If
+			Else
+				Dim m As Match = Regex.Match(line, "^m_flStartTime\s*=\s*([-+0-9.Ee]+)")
+				If m.Success Then
+					Dim parsed As Double
+					If Double.TryParse(m.Groups(1).Value, NumberStyles.Float, CultureInfo.InvariantCulture, parsed) Then current.StartFrame = parsed
+				End If
+				m = Regex.Match(line, "^m_flDuration\s*=\s*([-+0-9.Ee]+)")
+				If m.Success Then
+					Dim parsed As Double
+					If Double.TryParse(m.Groups(1).Value, NumberStyles.Float, CultureInfo.InvariantCulture, parsed) Then current.DurationFrames = parsed
+				End If
+				m = Regex.Match(line, "^m_relevance\s*=\s*""([^""]*)""")
+				If m.Success Then current.Relevance = m.Groups(1).Value
+				m = Regex.Match(line, "^m_name\s*=\s*""([^""]*)""")
+				If m.Success Then current.Name = m.Groups(1).Value
+				If line = "}" OrElse line = "}," Then
+					If current.Name.Length > 0 Then result.Add(current)
+					current = Nothing
+				End If
+			End If
+		Next
+		Return result
+	End Function
+
+	Private Shared Function ExtractVsndReferences(ByVal definitionBlock As String) As List(Of String)
+		Dim result As New List(Of String)()
+		For Each m As Match In Regex.Matches(definitionBlock, """([^""\r\n]+\.vsnd)""", RegexOptions.IgnoreCase)
+			Dim p As String = m.Groups(1).Value.Replace("\", "/")
+			If Not p.EndsWith(".vsnd", StringComparison.OrdinalIgnoreCase) Then Continue For
+			AddUniqueValue(result, p & "_c")
+		Next
+		Return result
+	End Function
+
+	Private Function FindSoundEventFiles(ByVal eventName As String, ByVal tableTexts As Dictionary(Of String, String), ByVal resolved As Dictionary(Of String, List(Of String)), ByVal depth As Integer) As List(Of String)
+		If resolved.ContainsKey(eventName) Then Return resolved(eventName)
+		Dim result As New List(Of String)()
+		If depth > 8 Then
+			resolved(eventName) = result
+			Return result
+		End If
+
+		Dim searchOut As String = ""
+		Dim searchErr As String = ""
+		Dim searchCode As Integer = RunVrfBackend("-i " & QuoteArg(_vpkPath) & " --vpk_search " & QuoteArg(eventName) & " -e vsndevts_c", searchOut, searchErr)
+		Dim candidates As New List(Of String)()
+		If searchCode = 0 Then
+			For Each rawLine As String In searchOut.Replace(vbCrLf, vbLf).Split(ControlChars.Lf)
+				Dim line As String = rawLine.Trim()
+				If line.EndsWith(".vsndevts_c", StringComparison.OrdinalIgnoreCase) Then AddUniqueValue(candidates, line)
+			Next
+		End If
+
+		For Each tablePath As String In candidates
+			If Not tableTexts.ContainsKey(tablePath) Then
+				Dim tableOut As String = ""
+				Dim tableErr As String = ""
+				Dim tableCode As Integer = RunVrfBackend("-i " & QuoteArg(_vpkPath) & " -f " & QuoteArg(tablePath) & " -o -", tableOut, tableErr)
+				If tableCode = 0 Then
+					tableTexts(tablePath) = tableOut
+				Else
+					AppendLog("  无法读取声音事件定义表 " & tablePath & "（退出码 " & tableCode.ToString(CultureInfo.InvariantCulture) & "）")
+				End If
+			End If
+			If Not tableTexts.ContainsKey(tablePath) Then Continue For
+			Dim definition As String = GetSoundEventDefinition(tableTexts(tablePath), eventName)
+			If definition.Length = 0 Then Continue For
+
+			For Each vsndPath As String In ExtractVsndReferences(definition)
+				AddUniqueValue(result, vsndPath)
+			Next
+			Dim baseMatch As Match = Regex.Match(definition, "(?m)^[ \t]*base[ \t]*=[ \t]*""([^""]+)""")
+			If baseMatch.Success Then
+				Dim baseName As String = baseMatch.Groups(1).Value
+				If Not baseName.Equals(eventName, StringComparison.OrdinalIgnoreCase) Then
+					For Each vsndPath As String In FindSoundEventFiles(baseName, tableTexts, resolved, depth + 1)
+						AddUniqueValue(result, vsndPath)
+					Next
+				End If
+			End If
+			resolved(eventName) = result
+			Return result
+		Next
+
+		AppendLog("  未找到声音事件定义：" & eventName)
+		resolved(eventName) = result
+		Return result
+	End Function
+
+	Private Function ExportAnimationAudioToStaging(ByVal en As VpkEntryData, ByVal staging As String) As Integer
+		Dim clipOut As String = ""
+		Dim clipErr As String = ""
+		Dim clipCode As Integer = RunVrfBackend("-i " & QuoteArg(_vpkPath) & " -f " & QuoteArg(en.Path) & " -o -", clipOut, clipErr)
+		If clipCode <> 0 Then
+			AppendLog("  读取动作事件失败（退出码 " & clipCode.ToString(CultureInfo.InvariantCulture) & "）：" & clipErr.Trim())
+			Return 0
+		End If
+		Dim soundEvents As List(Of AnimationSoundEventData) = ParseAnimationSoundEvents(clipOut)
+		If soundEvents.Count = 0 Then
+			AppendLog("  该动作没有绑定音频事件（CNmClipDocEvent_Sound）。")
+			Return 0
+		End If
+
+		Dim tableTexts As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+		Dim resolved As New Dictionary(Of String, List(Of String))(StringComparer.OrdinalIgnoreCase)
+		Dim uniqueSources As New List(Of String)()
+		For Each soundEvent As AnimationSoundEventData In soundEvents
+			Dim files As List(Of String) = FindSoundEventFiles(soundEvent.Name, tableTexts, resolved, 0)
+			For Each vsndPath As String In files
+				AddUniqueValue(soundEvent.Files, vsndPath)
+				AddUniqueValue(uniqueSources, vsndPath)
+			Next
+			If soundEvent.Files.Count = 0 Then
+				AppendLog("  声音事件 " & soundEvent.Name & "：未解析到 VSND 音频文件")
+			Else
+				AppendLog("  声音事件 " & soundEvent.Name & "（第 " & soundEvent.StartFrame.ToString("0.###", CultureInfo.InvariantCulture) & " 帧）：" & soundEvent.Files.Count.ToString(CultureInfo.InvariantCulture) & " 个音频")
+			End If
+		Next
+		If uniqueSources.Count = 0 Then
+			AppendLog("  没有可导出的动作音频。")
+			Return 0
+		End If
+
+		Dim rawDir As String = Path.Combine(staging, "_audio_raw_" & Guid.NewGuid().ToString("N"))
+		Directory.CreateDirectory(rawDir)
+		Try
+			Dim index As Integer = 0
+			While index < uniqueSources.Count
+				Dim batch As New List(Of String)()
+				Dim joinedLength As Integer = 0
+				While index < uniqueSources.Count AndAlso batch.Count < 40 AndAlso (batch.Count = 0 OrElse joinedLength + uniqueSources(index).Length < 6000)
+					batch.Add(uniqueSources(index))
+					joinedLength += uniqueSources(index).Length + 1
+					index += 1
+				End While
+				Dim audioOut As String = ""
+				Dim audioErr As String = ""
+				Dim args As String = "-i " & QuoteArg(_vpkPath) & " -f " & QuoteArg(String.Join(",", batch.ToArray())) & " -d -o " & QuoteArg(rawDir) & " -q"
+				Dim audioCode As Integer = RunVrfBackend(args, audioOut, audioErr)
+				LogVrfOutput("  VRF 音频: ", audioOut)
+				If audioErr.Trim().Length > 0 Then LogVrfOutput("  VRF 音频错误: ", audioErr)
+				If audioCode <> 0 Then AppendLog("  音频解出退出码：" & audioCode.ToString(CultureInfo.InvariantCulture))
+			End While
+
+			Dim glbs As String() = Directory.GetFiles(staging, "*.glb", SearchOption.AllDirectories)
+			Dim glbDir As String = If(glbs.Length > 0, Path.GetDirectoryName(glbs(0)), staging)
+			Dim audioDir As String = Path.Combine(glbDir, Path.GetFileNameWithoutExtension(en.Name) & "_audio")
+			Directory.CreateDirectory(audioDir)
+			Dim copied As Integer = 0
+			Dim usedNames As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+			Dim fileMap As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+			For Each sourcePath As String In uniqueSources
+				Dim relative As String = sourcePath.Replace("/", "\")
+				If relative.EndsWith("_c", StringComparison.OrdinalIgnoreCase) Then relative = relative.Substring(0, relative.Length - 2)
+				Dim rawWav As String = Path.Combine(rawDir, Path.ChangeExtension(relative, ".wav"))
+				If Not File.Exists(rawWav) Then
+					AppendLog("  未找到解出的 WAV：" & sourcePath)
+					Continue For
+				End If
+				Dim stem As String = Path.GetFileNameWithoutExtension(rawWav)
+				Dim fileName As String = stem & ".wav"
+				Dim suffix As Integer = 2
+				While usedNames.Contains(fileName)
+					fileName = stem & "_" & suffix.ToString(CultureInfo.InvariantCulture) & ".wav"
+					suffix += 1
+				End While
+				usedNames.Add(fileName)
+				File.Copy(rawWav, Path.Combine(audioDir, fileName), True)
+				fileMap(sourcePath) = fileName
+				copied += 1
+			Next
+
+			Dim manifest As New Dictionary(Of String, Object)()
+			manifest("clip") = en.Path
+			manifest("audio_dir") = Path.GetFileName(audioDir)
+			manifest("time_unit") = "CNmClipDocument frame units (m_flStartTime / m_flDuration)"
+			Dim eventList As New List(Of Object)()
+			For Each soundEvent As AnimationSoundEventData In soundEvents
+				Dim item As New Dictionary(Of String, Object)()
+				item("event") = soundEvent.Name
+				item("start_frame") = soundEvent.StartFrame
+				item("duration_frames") = soundEvent.DurationFrames
+				item("relevance") = soundEvent.Relevance
+				Dim sources As New List(Of Object)()
+				Dim files As New List(Of Object)()
+				For Each sourcePath As String In soundEvent.Files
+					sources.Add(sourcePath)
+					If fileMap.ContainsKey(sourcePath) Then files.Add(fileMap(sourcePath))
+				Next
+				item("sources") = sources
+				item("files") = files
+				eventList.Add(item)
+			Next
+			manifest("events") = eventList
+			File.WriteAllText(Path.Combine(audioDir, "audio_events.json"), _js.Serialize(manifest), New UTF8Encoding(False))
+			AppendLog("  已导出动作音频 " & copied.ToString(CultureInfo.InvariantCulture) & " 个 WAV（事件 " & soundEvents.Count.ToString(CultureInfo.InvariantCulture) & " 个），输出子目录：" & audioDir)
+			Return copied
+		Finally
+			Try
+				Directory.Delete(rawDir, True)
+			Catch
+			End Try
+		End Try
+	End Function
+
 	Private Sub OnDecompileSelected(ByVal sender As Object, ByVal e As EventArgs)
 		If _loading OrElse Not _loaded Then Return
 		Dim en As VpkEntryData = SelectedEntry()
@@ -1602,6 +1888,9 @@ Public Class SmdVpkUserControl
 						args &= " -o " & QuoteArg(staging) & " --gltf_export_format glb --gltf_export_materials --gltf_export_animations -q"
 						If isAnimation Then
 							AppendLog("  模式：Source 2 动作导出 glTF/GLB")
+							If IsAnimationClipResource(en.Name) AndAlso chkAnimationAudio.Checked Then
+								AppendLog("  选项：同时导出动作对应的音频（WAV + audio_events.json）")
+							End If
 						Else
 							AppendLog("  模式：Source 2 模型导出 glTF/GLB（含材质、动画）")
 						End If
@@ -1615,6 +1904,13 @@ Public Class SmdVpkUserControl
 					LogVrfOutput("  VRF: ", stdOut)
 					LogVrfOutput("  VRF 错误: ", stdErr)
 					If code = 0 Then
+						If isAnimation AndAlso IsAnimationClipResource(en.Name) AndAlso chkAnimationAudio.Checked Then
+							Try
+								ExportAnimationAudioToStaging(en, staging)
+							Catch audioEx As Exception
+								AppendLog("动作音频导出失败（GLB 已导出）：" & audioEx.Message)
+							End Try
+						End If
 						Dim finalDir As String = outDir
 						Dim copied As Integer = 0
 						Dim fallbackReason As String = ""

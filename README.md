@@ -40,6 +40,7 @@ Windows 图形界面工具，采用 [ZeqMacaw/Crowbar](https://github.com/ZeqMac
 - 使用内嵌的 ValveResourceFormat 后端预览或反编译 Source 2 资源
 - `vmdl_c` 等模型可通过内嵌的 Source 2 Viewer 3D 渲染窗口查看（旋转 / 平移 / 缩放）
 - `vnmclip_c` / `vnmskel_c` 动画与骨架资源可直接反编译为 glTF/GLB（保留动画轨道），不再按普通资源输出文本/DMX
+- 导出 `.vnmclip_c` 动作时可勾选“同时导出动作音频”：解析动作内的 `CNmClipDocEvent_Sound` 事件，随 GLB 一起导出 WAV 和 `audio_events.json` 事件清单
 
 ### 低完整性环境兼容
 
@@ -101,6 +102,13 @@ C:\Windows\Microsoft.NET\Framework\v4.0.30319\MSBuild.exe Crowbar.vbproj /t:Buil
 - Source 2 资源解析/渲染基于 [ValveResourceFormat](https://github.com/ValveResourceFormat/ValveResourceFormat)，许可与第三方声明见 [tools/third_party/ValveResourceFormat](tools/third_party/ValveResourceFormat)。
 
 ## 更新记录
+
+### v2.3.2（2026-12-20）
+
+- VPK 查看器新增“同时导出动作音频”复选框（仅选中 `.vnmclip_c` 动作时可用，默认关闭）
+- 解析动作的声音事件轨道，读取事件开始帧、持续时间、relevance 与声音事件名
+- 按事件定义解析 `vsndevts_c`（含 `base` 继承），提取对应 VSND 音频
+- 导出 GLB 时同步生成 `*_audio/*.wav` 与 `audio_events.json`，清单记录每个事件的帧位置、源音频与导出文件
 
 ### v2.3.1（2026-12-20）
 
