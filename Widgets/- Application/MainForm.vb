@@ -26,17 +26,20 @@ Public Class MainForm
 
 	Private Sub InitSmdToolTabs()
 		' 只保留 SMD 工具页签：动画拼接 / 手臂合并 / VPK 查看器
-		Dim mergePage As New TabPage("SMD 拼接")
+		Dim mergePage As New TabPage("SMD动作 拼接")
 		mergePage.BackColor = SystemColors.Control
-		mergePage.Controls.Add(New SmdMergeUserControl())
+		Dim mergeControl As New SmdMergeUserControl()
+		mergePage.Controls.Add(mergeControl)
 
 		Dim attachPage As New TabPage("手臂合并")
 		attachPage.BackColor = SystemColors.Control
 		attachPage.Controls.Add(New SmdAttachUserControl())
 
-		Dim glbPage As New TabPage("GLB 转 SMD")
+		Dim glbPage As New TabPage("cs2glb动作转smd动作")
 		glbPage.BackColor = SystemColors.Control
-		glbPage.Controls.Add(New SmdGlbUserControl())
+		Dim glbControl As New SmdGlbUserControl()
+		glbControl.MergeControl = mergeControl
+		glbPage.Controls.Add(glbControl)
 
 		Dim vpkPage As New TabPage("VPK 查看器")
 		vpkPage.BackColor = SystemColors.Control

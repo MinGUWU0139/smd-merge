@@ -33,10 +33,11 @@ Windows 图形界面工具，采用 [ZeqMacaw/Crowbar](https://github.com/ZeqMac
 
 - 将 Source 2 Viewer 导出的 viewmodel / weapon 双 skin GLB 动作转换回 Source 1 SMD（GLB 需包含两个 skin 与动画通道）
 - 每个 GLB 生成 `viewmodel` 动画、`weapon` 机件动画和静止姿势合并模型三份 SMD
-- 可设置采样帧率（FPS，默认 24），按该帧率对 GLB 的平移 / 旋转 / 缩放轨道采样并输出 6 位小数
-- 支持文件多选、输入 `|` 分隔的多个路径，以及“添加文件夹”递归扫描子目录
-- 批量模式为每个 GLB 建立单独输出子目录；同名文件自动追加 `_2`、`_3` 等后缀
+- 可设置采样帧率（FPS，默认 30），按该帧率对 GLB 的平移 / 旋转 / 缩放轨道采样并输出 6 位小数；采样包含动作时长的最后一帧
+- 支持文件多选、输入 `|` 分隔的多个路径、“添加文件夹”递归扫描子目录，以及直接拖入 GLB 文件或文件夹
+- 批量模式为每个 GLB 建立单独输出子目录；最终动作可统一输出到 `action` 文件夹，同名文件自动追加 `_2`、`_3` 等后缀
 - 无效或找不到的输入会跳过并提示；单个文件失败不中断其余任务，结束后汇总成功与失败数量
+- 可勾选“自动代入 SMD 拼接并输出动作”：把本次 GLB 转出的静止合并模型作为主骨骼、weapon 机件动画作为机件、viewmodel 动画作为身体，自动执行三文件拼接；拼接位置放大倍数可调，最终动作输出到 `action\<文件名>_reload.smd`
 
 ### VPK 查看器
 
@@ -113,6 +114,14 @@ C:\Windows\Microsoft.NET\Framework\v4.0.30319\MSBuild.exe Crowbar.vbproj /t:Buil
 - Source 2 资源解析/渲染基于 [ValveResourceFormat](https://github.com/ValveResourceFormat/ValveResourceFormat)，许可与第三方声明见 [tools/third_party/ValveResourceFormat](tools/third_party/ValveResourceFormat)。
 
 ## 更新记录
+
+### v2.4.0（2026-12-25）
+
+- “GLB 转 SMD”页签更名为“cs2glb动作转smd动作”，新增 GLB 文件/文件夹拖入支持
+- 新增“自动代入 SMD 拼接并输出动作”选项：自动将转换得到的静止模型、机件动画、身体动画代入拼接，并支持拼接位置放大
+- 批量转换时各 GLB 的中间结果仍独立保存，最终动作统一输出到 `action` 文件夹，重名自动编号
+- GLB 采样帧率默认值由 24 调整为 30，并修复末尾帧被少算一帧的问题
+- 恢复旧版 smd_merge 图标
 
 ### v2.3.4（2026-12-20）
 

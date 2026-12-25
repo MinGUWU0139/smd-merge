@@ -597,7 +597,8 @@ public static class SmdGlbConverter
         int p = a.Nodes[weaponRootOriginal].Parent;
         if (p >= 0 && !String.IsNullOrEmpty(a.Nodes[p].Name)) objectName = a.Nodes[p].Name;
         string prefix = SafeFileStem(String.IsNullOrEmpty(a.AnimationName) ? "animation" : a.AnimationName);
-        int frameCount = (int)Math.Round(a.Duration * fps, MidpointRounding.AwayFromZero);
+        // 采样区间包含末尾时间点，避免 30 FPS 的 138 帧动作丢掉最后一帧。
+        int frameCount = (int)Math.Floor(a.Duration * fps + 1e-4) + 1;
         if (frameCount < 1) frameCount = 1;
         if (frameCount > 100000) throw new InvalidDataException("动画帧数异常（" + frameCount + "）。");
         Directory.CreateDirectory(outputDir);
@@ -629,7 +630,7 @@ public static class SmdGlbConverter
         try
         {
             if (args.Length < 2) { Console.Error.WriteLine("usage: GlbToSmd.exe input.glb outputDir [fps]"); return 1; }
-            double fps = args.Length > 2 ? Double.Parse(args[2], Inv) : 24.0;
+            double fps = args.Length > 2 ? Double.Parse(args[2], Inv) : 30.0;
             string result = ConvertFile(args[0], args[1], fps, delegate(string s) { Console.WriteLine(s); });
             Console.WriteLine("OK");
             Console.WriteLine(result);

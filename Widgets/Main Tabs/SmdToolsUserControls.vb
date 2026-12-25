@@ -151,6 +151,54 @@ Public MustInherit Class SmdToolBase
 		MessageBox.Show(Me.FindForm(), text, "SMD 工具", MessageBoxButtons.OK, MessageBoxIcon.Warning)
 	End Sub
 
+	' 让整个页签及其所有子控件都能接收资源管理器拖入的文件。
+	' WinForms 的 OLE 拖放只会发给鼠标正下方的窗口，所以每个子控件都要单独开启。
+	Protected Sub EnableFileDrop(ByVal control As Control, ByVal dropHandler As DragEventHandler)
+		control.AllowDrop = True
+		AddHandler control.DragEnter, AddressOf OnFileDragEnter
+		AddHandler control.DragDrop, dropHandler
+		For Each child As Control In control.Controls
+			EnableFileDrop(child, dropHandler)
+		Next
+	End Sub
+
+	Protected Sub OnFileDragEnter(ByVal sender As Object, ByVal e As DragEventArgs)
+		If e.Data IsNot Nothing AndAlso e.Data.GetDataPresent(DataFormats.FileDrop) Then
+			Dim files As String() = TryCast(e.Data.GetData(DataFormats.FileDrop), String())
+			If files IsNot Nothing AndAlso files.Length > 0 Then
+				e.Effect = DragDropEffects.Copy
+				Return
+			End If
+		End If
+		e.Effect = DragDropEffects.None
+	End Sub
+
+	Protected Function DroppedFilePaths(ByVal e As DragEventArgs) As String()
+		Dim result As New List(Of String)()
+		If e.Data Is Nothing OrElse Not e.Data.GetDataPresent(DataFormats.FileDrop) Then Return result.ToArray()
+		Dim raw As String() = TryCast(e.Data.GetData(DataFormats.FileDrop), String())
+		If raw Is Nothing Then Return result.ToArray()
+		For Each p As String In raw
+			If p IsNot Nothing Then
+				Dim clean As String = p.Trim().Trim(""""c)
+				If clean.Length > 0 Then result.Add(clean)
+			End If
+		Next
+		Return result.ToArray()
+	End Function
+
+	Protected Function GetFullPathSafe(ByVal filePath As String) As String
+		Try
+			Return Path.GetFullPath(filePath)
+		Catch
+			Return filePath
+		End Try
+	End Function
+
+	Protected Function IsSmdFile(ByVal filePath As String) As Boolean
+		Return File.Exists(filePath) AndAlso String.Equals(Path.GetExtension(filePath), ".smd", StringComparison.OrdinalIgnoreCase)
+	End Function
+
 	' “转到”：与 Crowbar 的 Goto 按钮一致，用资源管理器定位/打开对应文件所在位置。
 	Protected Sub OnGotoClick(ByVal sender As Object, ByVal e As EventArgs)
 		Dim btn As Button = TryCast(sender, Button)
@@ -201,6 +249,60 @@ Public Class SmdMergeUserControl
 		runBtn.Location = New Point(12, 254)
 
 		AddLogGroup(288, 246)
+		EnableFileDrop(Me, AddressOf OnFileDrop)
+	End Sub
+
+	Private Sub OnFileDrop(ByVal sender As Object, ByVal e As DragEventArgs)
+		Dim dropped As String() = DroppedFilePaths(e)
+		If dropped.Length = 0 Then Return
+		Dim smdFiles As New List(Of String)()
+		Dim ignored As Integer = 0
+		For Each p As String In dropped
+			If IsSmdFile(p) Then smdFiles.Add(GetFullPathSafe(p)) Else ignored += 1
+		Next
+		If smdFiles.Count = 0 Then
+			ShowWarn("请拖入 .smd 文件。")
+			Return
+		End If
+		If sender Is outBox Then
+			outBox.Text = smdFiles(0)
+		Else
+			Dim boxes As TextBox() = New TextBox() {baseBox, mechBox, bodyBox}
+			Dim direct As Integer = -1
+			For i As Integer = 0 To boxes.Length - 1
+				If sender Is boxes(i) Then
+					direct = i
+					Exit For
+				End If
+			Next
+			If direct >= 0 Then
+				boxes(direct).Text = smdFiles(0)
+				Dim nextIndex As Integer = direct + 1
+				For i As Integer = 1 To smdFiles.Count - 1
+					If nextIndex = direct Then nextIndex += 1
+					If nextIndex >= boxes.Length Then Exit For
+					boxes(nextIndex).Text = smdFiles(i)
+					nextIndex += 1
+				Next
+			Else
+				Dim startIndex As Integer = 0
+				If smdFiles.Count = 1 Then
+					For i As Integer = 0 To boxes.Length - 1
+						If boxes(i).Text.Trim().Length = 0 Then
+							startIndex = i
+							Exit For
+						End If
+					Next
+				End If
+				For i As Integer = 0 To smdFiles.Count - 1
+					If startIndex + i < boxes.Length Then boxes(startIndex + i).Text = smdFiles(i)
+				Next
+			End If
+			If baseBox.Text.Trim().Length > 0 AndAlso outBox.Text.Trim().Length = 0 Then
+				outBox.Text = SmdMergeApp.DefaultOutput(baseBox.Text.Trim())
+			End If
+		End If
+		If ignored > 0 Then AppendLog("提示: 已忽略非 SMD 文件 " & ignored.ToString(CultureInfo.InvariantCulture) & " 个。")
 	End Sub
 
 	Private Sub OnBrowseBase(ByVal sender As Object, ByVal e As EventArgs)
@@ -219,6 +321,14 @@ Public Class SmdMergeUserControl
 
 	Private Sub OnBrowseOut(ByVal sender As Object, ByVal e As EventArgs)
 		BrowseSave(outBox, "选择输出 SMD")
+	End Sub
+
+	Public Sub SetInputsForAutoMerge(ByVal basePath As String, ByVal mechPath As String, ByVal bodyPath As String, ByVal outp As String, ByVal scaleText As String)
+		baseBox.Text = basePath
+		mechBox.Text = mechPath
+		bodyBox.Text = bodyPath
+		outBox.Text = outp
+		scaleBox.Text = scaleText
 	End Sub
 
 	Private Sub OnRun(ByVal sender As Object, ByVal e As EventArgs)
@@ -288,6 +398,54 @@ Public Class SmdAttachUserControl
 		runBtn.Location = New Point(12, 212)
 
 		AddLogGroup(246, 288)
+		EnableFileDrop(Me, AddressOf OnFileDrop)
+	End Sub
+
+	Private Sub OnFileDrop(ByVal sender As Object, ByVal e As DragEventArgs)
+		Dim dropped As String() = DroppedFilePaths(e)
+		If dropped.Length = 0 Then Return
+		Dim smdFiles As New List(Of String)()
+		Dim ignored As Integer = 0
+		For Each p As String In dropped
+			If IsSmdFile(p) Then smdFiles.Add(GetFullPathSafe(p)) Else ignored += 1
+		Next
+		If smdFiles.Count = 0 Then
+			ShowWarn("请拖入 .smd 文件。")
+			Return
+		End If
+		If sender Is outBox Then
+			outBox.Text = smdFiles(0)
+		Else
+			Dim boxes As TextBox() = New TextBox() {gloveBox, testBox}
+			Dim direct As Integer = -1
+			For i As Integer = 0 To boxes.Length - 1
+				If sender Is boxes(i) Then
+					direct = i
+					Exit For
+				End If
+			Next
+			If direct >= 0 Then
+				boxes(direct).Text = smdFiles(0)
+				If direct = 0 AndAlso smdFiles.Count > 1 Then testBox.Text = smdFiles(1)
+			Else
+				Dim startIndex As Integer = 0
+				If smdFiles.Count = 1 Then
+					For i As Integer = 0 To boxes.Length - 1
+						If boxes(i).Text.Trim().Length = 0 Then
+							startIndex = i
+							Exit For
+						End If
+					Next
+				End If
+				For i As Integer = 0 To smdFiles.Count - 1
+					If startIndex + i < boxes.Length Then boxes(startIndex + i).Text = smdFiles(i)
+				Next
+			End If
+			If gloveBox.Text.Trim().Length > 0 AndAlso outBox.Text.Trim().Length = 0 Then
+				outBox.Text = SmdMergeApp.DefaultAttachOutput(gloveBox.Text.Trim())
+			End If
+		End If
+		If ignored > 0 Then AppendLog("提示: 已忽略非 SMD 文件 " & ignored.ToString(CultureInfo.InvariantCulture) & " 个。")
 	End Sub
 
 	Private Sub OnBrowseGlove(ByVal sender As Object, ByVal e As EventArgs)
@@ -342,7 +500,10 @@ Public Class SmdGlbUserControl
 	Private runBtn As Button
 	Private addFolderBtn As Button
 	Private includeSubdirsBox As CheckBox
+	Private autoMergeChk As CheckBox
+	Private autoScaleBox As TextBox
 	Private lastAutoOut As String = String.Empty
+	Friend MergeControl As SmdMergeUserControl
 
 	Public Sub New()
 		MyBase.New()
@@ -374,15 +535,99 @@ Public Class SmdGlbUserControl
 		fpsBox.Minimum = 1
 		fpsBox.Maximum = 240
 		fpsBox.DecimalPlaces = 0
-		fpsBox.Value = 24
+		fpsBox.Value = 30
 		gOut.Controls.Add(fpsBox)
 		AddLabel(gOut, "（按此帧率对 GLB 动画采样并生成 SMD）", 222, 59)
-		AddLabel(gOut, "批量：每文件单独子目录", 536, 59)
+		AddLabel(gOut, "批量：最终动作统一放 action 文件夹", 536, 59)
 
 		runBtn = AddRunButton("开始转换", New EventHandler(AddressOf OnRun))
 		runBtn.Location = New Point(12, 216)
+		autoMergeChk = New CheckBox()
+		autoMergeChk.Text = "自动代入 SMD 拼接并输出动作"
+		autoMergeChk.Location = New Point(130, 221)
+		autoMergeChk.AutoSize = True
+		autoMergeChk.UseVisualStyleBackColor = True
+		Me.Controls.Add(autoMergeChk)
+		AddLabel(Me, "拼接位置放大:", 350, 224)
+		autoScaleBox = New TextBox()
+		autoScaleBox.Location = New Point(448, 219)
+		autoScaleBox.Size = New Size(60, 22)
+		autoScaleBox.Text = "1"
+		autoScaleBox.Enabled = False
+		Me.Controls.Add(autoScaleBox)
+		AddLabel(Me, "倍（只缩放骨骼位置，旋转不变）", 514, 224)
+		AddHandler autoMergeChk.CheckedChanged, AddressOf OnAutoMergeChanged
 
 		AddLogGroup(250, 298)
+		EnableFileDrop(Me, AddressOf OnFileDrop)
+	End Sub
+
+	Private Sub OnFileDrop(ByVal sender As Object, ByVal e As DragEventArgs)
+		Dim dropped As String() = DroppedFilePaths(e)
+		If dropped.Length = 0 Then Return
+		If sender Is outDirBox Then
+			For Each p As String In dropped
+				Dim dir As String = p
+				If File.Exists(p) Then dir = Path.GetDirectoryName(p)
+				If Not String.IsNullOrEmpty(dir) AndAlso Directory.Exists(dir) Then
+					outDirBox.Text = GetFullPathSafe(dir)
+					lastAutoOut = String.Empty
+					Return
+				End If
+			Next
+			ShowWarn("请拖入 GLB 文件，或把文件夹拖到输出文件夹输入框。")
+			Return
+		End If
+
+		Dim accepted As New List(Of String)()
+		Dim rejected As Integer = 0
+		For Each p As String In dropped
+			If Directory.Exists(p) Then
+				accepted.Add(GetFullPathSafe(p))
+			ElseIf File.Exists(p) AndAlso String.Equals(Path.GetExtension(p), ".glb", StringComparison.OrdinalIgnoreCase) Then
+				accepted.Add(GetFullPathSafe(p))
+			Else
+				rejected += 1
+			End If
+		Next
+		If accepted.Count = 0 Then
+			If rejected > 0 Then AppendLog("提示: 已忽略非 GLB 文件或无效路径 " & rejected.ToString(CultureInfo.InvariantCulture) & " 个。")
+			Return
+		End If
+
+		Dim existing As String = glbBox.Text.Trim()
+		Dim seen As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+		If existing.Length > 0 Then
+			For Each raw As String In existing.Split(New Char() {"|"c}, StringSplitOptions.RemoveEmptyEntries)
+				Dim token As String = raw.Trim().Trim(""""c)
+				If token.Length > 0 Then seen.Add(GetFullPathSafe(token))
+			Next
+		End If
+		Dim additions As New List(Of String)()
+		For Each p As String In accepted
+			If seen.Add(p) Then additions.Add(p)
+		Next
+		If additions.Count > 0 Then
+			If existing.Length = 0 Then
+				glbBox.Text = String.Join(" | ", additions.ToArray())
+			Else
+				glbBox.Text = existing & " | " & String.Join(" | ", additions.ToArray())
+			End If
+			If existing.Length = 0 Then
+				If additions.Count = 1 AndAlso File.Exists(additions(0)) Then
+					SetSuggestedOutput(DefaultOutputDir(additions(0)))
+				Else
+					Dim firstDir As String = additions(0)
+					If Not Directory.Exists(firstDir) Then firstDir = Path.GetDirectoryName(firstDir)
+					If Not String.IsNullOrEmpty(firstDir) Then SetSuggestedOutput(Path.Combine(firstDir, "SMD_Output"))
+				End If
+			End If
+		End If
+		If rejected > 0 Then AppendLog("提示: 已忽略非 GLB 文件或无效路径 " & rejected.ToString(CultureInfo.InvariantCulture) & " 个。")
+	End Sub
+
+	Private Sub OnAutoMergeChanged(ByVal sender As Object, ByVal e As EventArgs)
+		If autoScaleBox IsNot Nothing Then autoScaleBox.Enabled = autoMergeChk.Checked
 	End Sub
 
 	Private Function DefaultOutputDir(ByVal glbPath As String) As String
@@ -532,6 +777,51 @@ Public Class SmdGlbUserControl
 		Return Path.Combine(outRoot, name)
 	End Function
 
+	Private Function NextActionOutputPath(ByVal actionDir As String, ByVal basePath As String, ByVal used As HashSet(Of String)) As String
+		Dim defaultName As String = Path.GetFileName(SmdMergeApp.DefaultOutput(basePath))
+		Dim stem As String = Path.GetFileNameWithoutExtension(defaultName)
+		Dim suffixBase As String = stem
+		If suffixBase.EndsWith("_reload", StringComparison.OrdinalIgnoreCase) Then suffixBase = suffixBase.Substring(0, suffixBase.Length - 7)
+		Dim candidate As String = defaultName
+		Dim suffix As Integer = 2
+		While used.Contains(candidate)
+			candidate = suffixBase & "_" & suffix.ToString(CultureInfo.InvariantCulture) & "_reload.smd"
+			suffix += 1
+		End While
+		used.Add(candidate)
+		Return Path.Combine(actionDir, candidate)
+	End Function
+
+	Private Function MergeConvertedAnimation(ByVal converted As String, ByVal scale As Double, ByVal scaleText As String, ByVal actionDir As String, ByVal usedActionNames As HashSet(Of String)) As String
+		If String.IsNullOrEmpty(converted) Then Throw New InvalidDataException("自动拼接失败：转换器没有返回 SMD 路径。")
+		Dim paths As New List(Of String)()
+		For Each raw As String In converted.Split(New Char() {ControlChars.Cr, ControlChars.Lf}, StringSplitOptions.RemoveEmptyEntries)
+			Dim p As String = raw.Trim()
+			If p.Length > 0 Then paths.Add(p)
+		Next
+		If paths.Count <> 3 Then Throw New InvalidDataException("自动拼接失败：转换器没有返回预期的 3 个 SMD 文件。")
+		Dim bodyPath As String = paths(0)
+		Dim mechPath As String = paths(1)
+		Dim basePath As String = paths(2)
+		Directory.CreateDirectory(actionDir)
+		Dim outp As String = NextActionOutputPath(actionDir, basePath, usedActionNames)
+		AppendLog("自动代入 SMD 拼接：")
+		AppendLog("  主骨骼（基底）: " & basePath)
+		AppendLog("  机件动画: " & mechPath)
+		AppendLog("  身体动画: " & bodyPath)
+		AppendLog("  最终动作: " & outp)
+		If MergeControl IsNot Nothing Then MergeControl.SetInputsForAutoMerge(basePath, mechPath, bodyPath, outp, scaleText)
+		Dim mergeFiles As New List(Of String)()
+		mergeFiles.Add(basePath)
+		mergeFiles.Add(mechPath)
+		mergeFiles.Add(bodyPath)
+		mergeFiles.Add(outp)
+		Dim code As Integer = SmdMergeApp.MergeFiles(mergeFiles, scale, Sub(msg As String) AppendLog("  " & msg), True)
+		If code <> 0 Then Throw New InvalidOperationException("自动 SMD 拼接失败（返回码 " & code.ToString(CultureInfo.InvariantCulture) & "）。")
+		AppendLog("最终动作已输出: " & outp)
+		Return outp
+	End Function
+
 	Private Sub OnRun(ByVal sender As Object, ByVal e As EventArgs)
 		Dim inputText As String = glbBox.Text.Trim()
 		If inputText.Length = 0 Then
@@ -577,20 +867,41 @@ Public Class SmdGlbUserControl
 		End If
 
 		Dim fps As Double = Convert.ToDouble(fpsBox.Value, CultureInfo.InvariantCulture)
+		Dim autoMerge As Boolean = autoMergeChk.Checked
+		Dim autoScale As Double = 1.0
+		Dim autoScaleText As String = autoScaleBox.Text.Trim()
+		If autoMerge Then
+			If Not Double.TryParse(autoScaleText, NumberStyles.Float, CultureInfo.InvariantCulture, autoScale) OrElse autoScale <= 0.0 OrElse Double.IsNaN(autoScale) OrElse Double.IsInfinity(autoScale) Then
+				ShowWarn("自动拼接的位置放大倍数必须是大于 0 的数字。")
+				Return
+			End If
+		End If
 		Dim oldCursor As Cursor = Me.Cursor
 		runBtn.Enabled = False
 		Me.Cursor = Cursors.WaitCursor
+		' 一次批量转换只用一个 action 目录；中间 SMD 仍按文件分目录，避免同名素材互相覆盖。
+		Dim sharedActionDir As String = String.Empty
+		If autoMerge Then
+			If outRoot.Length > 0 Then
+				sharedActionDir = Path.Combine(outRoot, "action")
+			Else
+				Dim firstInputDir As String = Path.GetDirectoryName(files(0))
+				If Not String.IsNullOrEmpty(firstInputDir) Then sharedActionDir = Path.Combine(firstInputDir, "action")
+			End If
+		End If
 		Dim okCount As Integer = 0
 		Dim failedCount As Integer = 0
 		Dim failures As New List(Of String)
 		Dim warnMessage As String = String.Empty
 		Try
 			AppendLog("开始 GLB 转 SMD: " & DateTime.Now.ToString("HH:mm:ss"))
+			If autoMerge Then AppendLog("自动 SMD 拼接: 已启用（本批最终动作统一输出到 " & sharedActionDir & "，位置放大 " & autoScaleText & " 倍）。")
 			If batchMode Then
 				AppendLog("批量模式：共 " & files.Count.ToString(CultureInfo.InvariantCulture) & " 个 GLB 文件。")
 				If outRoot.Length = 0 Then AppendLog("未指定输出根目录：每个 GLB 输出到其旁边的 <文件名>_smd 文件夹。")
 			End If
 			Dim usedDirs As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+			Dim usedActionNames As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
 			For i As Integer = 0 To files.Count - 1
 				Dim glbPath As String = files(i)
 				Dim targetDir As String
@@ -604,7 +915,8 @@ Public Class SmdGlbUserControl
 
 				If batchMode Then AppendLog(("[" & (i + 1).ToString(CultureInfo.InvariantCulture) & "/" & files.Count.ToString(CultureInfo.InvariantCulture) & "] " & glbPath))
 				Try
-					SmdGlbConverter.ConvertFile(glbPath, targetDir, fps, Sub(msg As String) AppendLog(msg))
+					Dim converted As String = SmdGlbConverter.ConvertFile(glbPath, targetDir, fps, Sub(msg As String) AppendLog(msg))
+					If autoMerge Then MergeConvertedAnimation(converted, autoScale, autoScaleText, sharedActionDir, usedActionNames)
 					okCount += 1
 				Catch ex As Exception
 					failedCount += 1
