@@ -85,6 +85,8 @@ Public Class SmdVpkUserControl
 	Private _rootFolder As VpkFolderData
 	Private _meta As Dictionary(Of String, Object)
 	Private _vpkPath As String = ""
+	Private _sourceVpkPath As String = ""
+	Private _isVpkMod As Boolean
 	Private _currentDir As String = ""
 	Private _loaded As Boolean
 	Private _buildingTree As Boolean
@@ -640,6 +642,7 @@ Public Class SmdVpkUserControl
 		psi.StandardOutputEncoding = Encoding.UTF8
 		psi.StandardErrorEncoding = Encoding.UTF8
 		psi.WorkingDirectory = Path.GetDirectoryName(helper)
+		psi.Environment("SMD_VPKMOD_CACHE") = Path.Combine(GetWritableToolsRoot(), "VpkModCache")
 		Using p As Process = Process.Start(psi)
 			Dim errTask As System.Threading.Tasks.Task(Of String) = p.StandardError.ReadToEndAsync()
 			Dim line As String = p.StandardOutput.ReadLine()
@@ -944,8 +947,8 @@ Public Class SmdVpkUserControl
 	Private Sub OnBrowseVpk(ByVal sender As Object, ByVal e As EventArgs)
 		If _loading Then Return
 		Using d As New OpenFileDialog()
-			d.Title = "打开 Valve VPK 包"
-			d.Filter = "Valve VPK 文件 (*.vpk)|*.vpk|所有文件 (*.*)|*.*"
+			d.Title = "打开 VPK 或 SourceBox VPKMOD 包"
+			d.Filter = "VPK / SourceBox VPKMOD (*.vpk;*.vpkmod)|*.vpk;*.vpkmod|Valve VPK (*.vpk)|*.vpk|SourceBox VPKMOD (*.vpkmod)|*.vpkmod|所有文件 (*.*)|*.*"
 			d.CheckFileExists = True
 			d.Multiselect = False
 			Try
@@ -995,11 +998,11 @@ Public Class SmdVpkUserControl
 	Private Sub LoadVpk(ByVal vpkFile As String)
 		If _loading Then Return
 		If vpkFile.Length = 0 Then
-			ShowWarn("请先选择或输入一个 .vpk 文件路径。")
+			ShowWarn("请先选择或输入一个 .vpk 或 .vpkmod 文件路径。")
 			Return
 		End If
 		If Not File.Exists(vpkFile) Then
-			ShowWarn("找不到 VPK 文件：" & vpkFile)
+			ShowWarn("找不到 VPK / VPKMOD 文件：" & vpkFile)
 			Return
 		End If
 
@@ -1007,6 +1010,7 @@ Public Class SmdVpkUserControl
 		Try
 			Dim fullPath As String = Path.GetFullPath(vpkFile)
 			txtVpk.Text = fullPath
+			_sourceVpkPath = fullPath
 			Dim newEntries As New List(Of VpkEntryData)()
 			Dim newMeta As Dictionary(Of String, Object) = Nothing
 			Dim helperError As String = ""
@@ -1035,7 +1039,14 @@ Public Class SmdVpkUserControl
 				Throw New InvalidDataException(detail)
 			End If
 
-			_vpkPath = fullPath
+			Dim isMod As Boolean = JsonBool(newMeta, "isVpkMod")
+			Dim openedPath As String = fullPath
+			If isMod Then
+				openedPath = JsonText(newMeta, "innerVpkPath")
+				If openedPath.Length = 0 OrElse Not File.Exists(openedPath) Then Throw New InvalidDataException("SourceBox VPKMOD 内嵌 VPK 解包失败。")
+			End If
+			_vpkPath = openedPath
+			_isVpkMod = isMod
 			_meta = newMeta
 			_entries.Clear()
 			_entries.AddRange(newEntries)
@@ -1055,8 +1066,17 @@ Public Class SmdVpkUserControl
 			Dim fileCount As Long = _entries.Count
 			Dim totalBytes As Long = JsonLong(_meta, "totalSize")
 			Dim chunks As Long = JsonLong(_meta, "chunkFiles")
-			AppendLog("已打开 VPK v" & version.ToString(CultureInfo.InvariantCulture) & "：" & Path.GetFileName(fullPath))
-			AppendLog("  文件 " & fileCount.ToString("N0", CultureInfo.InvariantCulture) & " 个，解压后共 " & FormatSize(totalBytes) & "；分块文件 " & chunks.ToString(CultureInfo.InvariantCulture) & " 个；" & If(JsonBool(_meta, "isSigned"), "带数字签名", "未签名"))
+			If isMod Then
+				Dim modName As String = JsonText(_meta, "modName")
+				Dim modAuthor As String = JsonText(_meta, "modAuthor")
+				AppendLog("已打开 SourceBox VPKMOD：" & Path.GetFileName(fullPath))
+				If modName.Length > 0 Then AppendLog("  模组名称：" & modName)
+				If modAuthor.Length > 0 Then AppendLog("  作者 / 说明：" & modAuthor)
+				AppendLog("  内嵌 VPK v" & version.ToString(CultureInfo.InvariantCulture) & "，文件 " & fileCount.ToString("N0", CultureInfo.InvariantCulture) & " 个，解压后共 " & FormatSize(totalBytes))
+			Else
+				AppendLog("已打开 VPK v" & version.ToString(CultureInfo.InvariantCulture) & "：" & Path.GetFileName(fullPath))
+				AppendLog("  文件 " & fileCount.ToString("N0", CultureInfo.InvariantCulture) & " 个，解压后共 " & FormatSize(totalBytes) & "；分块文件 " & chunks.ToString(CultureInfo.InvariantCulture) & " 个；" & If(JsonBool(_meta, "isSigned"), "带数字签名", "未签名"))
+			End If
 		Catch ex As Exception
 			_loaded = False
 			AppendLog("打开失败：" & ex.Message)
@@ -1400,7 +1420,12 @@ Public Class SmdVpkUserControl
 		Dim chunks As Long = JsonLong(_meta, "chunkFiles")
 		Dim folder As VpkFolderData = GetFolder(_currentDir)
 		Dim folderText As String = If(folder Is Nothing OrElse folder.FullPath.Length = 0, "<root>", "/" & folder.FullPath)
-		lblInfo.Text = "VPK v" & version.ToString(CultureInfo.InvariantCulture) & "  |  " & total.ToString("N0", CultureInfo.InvariantCulture) & " 个文件  |  解压后 " & FormatSize(bytes) & "  |  分块 " & chunks.ToString(CultureInfo.InvariantCulture) & " 个  |  " & If(JsonBool(_meta, "isSigned"), "已签名", "未签名") & "  |  " & folderText & "：" & folder.TotalCount.ToString("N0", CultureInfo.InvariantCulture) & " 个文件"
+		If JsonBool(_meta, "isVpkMod") Then
+			Dim modName As String = JsonText(_meta, "modName")
+			lblInfo.Text = "SourceBox VPKMOD" & If(modName.Length > 0, "  |  " & modName, "") & "  |  内嵌 VPK v" & version.ToString(CultureInfo.InvariantCulture) & "  |  " & total.ToString("N0", CultureInfo.InvariantCulture) & " 个文件  |  解压后 " & FormatSize(bytes) & "  |  " & folderText & "：" & folder.TotalCount.ToString("N0", CultureInfo.InvariantCulture) & " 个文件"
+		Else
+			lblInfo.Text = "VPK v" & version.ToString(CultureInfo.InvariantCulture) & "  |  " & total.ToString("N0", CultureInfo.InvariantCulture) & " 个文件  |  解压后 " & FormatSize(bytes) & "  |  分块 " & chunks.ToString(CultureInfo.InvariantCulture) & " 个  |  " & If(JsonBool(_meta, "isSigned"), "已签名", "未签名") & "  |  " & folderText & "：" & folder.TotalCount.ToString("N0", CultureInfo.InvariantCulture) & " 个文件"
+		End If
 	End Sub
 
 	Private Shared Function QueryMatches(ByVal path As String, ByVal q As String) As Boolean
@@ -2115,7 +2140,7 @@ Public Class SmdVpkUserControl
 				dlg.Description = If(isAnimation, "选择 glTF 动作反编译输出文件夹", If(isModel, "选择 glTF 模型反编译输出文件夹", "选择 Source 2 反编译输出文件夹"))
 				dlg.ShowNewFolderButton = True
 				Try
-					Dim initial As String = Path.GetDirectoryName(_vpkPath)
+					Dim initial As String = Path.GetDirectoryName(_sourceVpkPath)
 					If initial IsNot Nothing AndAlso Directory.Exists(initial) Then dlg.SelectedPath = initial
 				Catch
 				End Try
@@ -2196,7 +2221,7 @@ Public Class SmdVpkUserControl
 				dlg.Description = "选择批量反编译输出根文件夹（保留 VPK 内部目录结构）"
 				dlg.ShowNewFolderButton = True
 				Try
-					Dim initial As String = Path.GetDirectoryName(_vpkPath)
+					Dim initial As String = Path.GetDirectoryName(_sourceVpkPath)
 					If initial IsNot Nothing AndAlso Directory.Exists(initial) Then dlg.SelectedPath = initial
 				Catch
 				End Try
@@ -2591,6 +2616,6 @@ Public Class SmdVpkUserControl
 	End Sub
 
 	Private Sub OnTreeRefresh(ByVal sender As Object, ByVal e As EventArgs)
-		If Not _loading AndAlso _loaded Then LoadVpk(_vpkPath)
+		If Not _loading AndAlso _loaded Then LoadVpk(_sourceVpkPath)
 	End Sub
 End Class

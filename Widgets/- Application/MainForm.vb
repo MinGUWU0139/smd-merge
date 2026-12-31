@@ -25,7 +25,7 @@ Public Class MainForm
 	End Sub
 
 	Private Sub InitSmdToolTabs()
-		' 只保留 SMD 工具页签：动画拼接 / 手臂合并 / VPK 查看器
+		' 只保留 SMD 工具页签：动画拼接 / 手臂合并 / GLB 动作转换 / GLB 贴图转换 / VPK 查看器
 		Dim mergePage As New TabPage("SMD动作 拼接")
 		mergePage.BackColor = SystemColors.Control
 		Dim mergeControl As New SmdMergeUserControl()
@@ -41,6 +41,10 @@ Public Class MainForm
 		glbControl.MergeControl = mergeControl
 		glbPage.Controls.Add(glbControl)
 
+		Dim texturePage As New TabPage("GLB贴图转VTF/VMT")
+		texturePage.BackColor = SystemColors.Control
+		texturePage.Controls.Add(New SmdGlbTextureUserControl())
+
 		Dim vpkPage As New TabPage("VPK 查看器")
 		vpkPage.BackColor = SystemColors.Control
 		vpkPage.Controls.Add(New SmdVpkUserControl())
@@ -51,6 +55,7 @@ Public Class MainForm
 		Me.MainTabControl.TabPages.Add(mergePage)
 		Me.MainTabControl.TabPages.Add(attachPage)
 		Me.MainTabControl.TabPages.Add(glbPage)
+		Me.MainTabControl.TabPages.Add(texturePage)
 		Me.MainTabControl.TabPages.Add(vpkPage)
 		Me.Text = "SMD 动画拼接工具 v2.2"
 		Try

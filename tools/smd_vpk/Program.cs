@@ -25,7 +25,7 @@ internal static class Program
         {
             if (args.Length == 0)
             {
-                Emit(new { type = "error", message = "usage: smd_vpk --list|--extract-list|--verify <vpk> ..." });
+                Emit(new { type = "error", message = "usage: smd_vpk --list|--extract-list|--verify <vpk|vpkmod> ..." });
                 return 2;
             }
 
@@ -46,8 +46,15 @@ internal static class Program
 
     private static int Usage()
     {
-        Emit(new { type = "error", message = "usage: smd_vpk --list <vpk> | --extract-list <vpk> <outdir> <listfile> | --verify <vpk>" });
+        Emit(new { type = "error", message = "usage: smd_vpk --list <vpk|vpkmod> | --extract-list <vpk|vpkmod> <outdir> <listfile> | --verify <vpk|vpkmod>" });
         return 2;
+    }
+
+    private static string ResolvePackagePath(string inputPath, out VpkModArchive? mod)
+    {
+        var fullPath = Path.GetFullPath(inputPath);
+        mod = VpkModArchive.IsVpkMod(fullPath) ? VpkModArchive.Open(fullPath) : null;
+        return mod is null ? fullPath : mod.InnerVpkPath;
     }
 
     private static List<PackageEntry> AllEntries(Package package)
@@ -67,7 +74,8 @@ internal static class Program
 
     private static int ListPackage(string vpkPath)
     {
-        var path = Path.GetFullPath(vpkPath);
+        var sourcePath = Path.GetFullPath(vpkPath);
+        var path = ResolvePackagePath(sourcePath, out var mod);
         using var package = Package.Open(path, StringComparison.OrdinalIgnoreCase);
         var entries = AllEntries(package);
         long totalSize = 0;
@@ -79,21 +87,35 @@ internal static class Program
         }
         archives.Remove(Package.DirectoryArchiveIndex);
 
-        Emit(new
+        var meta = new Dictionary<string, object?>
         {
-            type = "meta",
-            path,
-            version = package.Version,
-            isDirVpk = package.IsDirVPK,
-            hasChunkFiles = package.HasChunkFiles,
-            isSigned = package.IsSigned,
-            entries = entries.Count,
-            totalSize,
-            chunkFiles = archives.Count,
-            directoryFileSize = new FileInfo(path).Length,
-            headerSize = package.HeaderSize,
-            treeSize = package.TreeSize,
-        });
+            ["type"] = "meta",
+            ["path"] = sourcePath,
+            ["version"] = package.Version,
+            ["isDirVpk"] = package.IsDirVPK,
+            ["hasChunkFiles"] = package.HasChunkFiles,
+            ["isSigned"] = package.IsSigned,
+            ["entries"] = entries.Count,
+            ["totalSize"] = totalSize,
+            ["chunkFiles"] = archives.Count,
+            ["directoryFileSize"] = new FileInfo(sourcePath).Length,
+            ["headerSize"] = package.HeaderSize,
+            ["treeSize"] = package.TreeSize,
+            ["isVpkMod"] = mod is not null,
+        };
+        if (mod is not null)
+        {
+            meta["innerVpkPath"] = mod.InnerVpkPath;
+            meta["embeddedSize"] = mod.EmbeddedLength;
+            meta["modName"] = mod.Name;
+            meta["modAuthor"] = mod.Author;
+            meta["modAuthorSteamId"] = mod.AuthorSteamId;
+            meta["modAppId"] = mod.AppId;
+            meta["modType"] = mod.ModType;
+            meta["modWorkshopIds"] = string.Join(",", mod.WorkshopIds.Select(static id => id.ToString(CultureInfo.InvariantCulture)));
+            meta["modThumbnail"] = mod.ImageData.Length == 0 ? "" : Convert.ToBase64String(mod.ImageData);
+        }
+        Emit(meta);
 
         foreach (var entry in entries)
         {
@@ -151,7 +173,7 @@ internal static class Program
 
     private static int ExtractList(string vpkPath, string outDir, string listFile)
     {
-        var path = Path.GetFullPath(vpkPath);
+        var path = ResolvePackagePath(vpkPath, out _);
         var wanted = new List<string>();
         foreach (var line in File.ReadLines(listFile, Encoding.UTF8))
         {
@@ -205,7 +227,7 @@ internal static class Program
 
     private static int VerifyPackage(string vpkPath)
     {
-        var path = Path.GetFullPath(vpkPath);
+        var path = ResolvePackagePath(vpkPath, out _);
         using var package = Package.Open(path, StringComparison.OrdinalIgnoreCase);
         var progress = new SyncProgress<(int step, int totalSteps, string message)>(value =>
             Emit(new { type = "progress", step = value.step, totalSteps = value.totalSteps, message = value.message }));

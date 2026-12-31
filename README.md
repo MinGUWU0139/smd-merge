@@ -1,12 +1,12 @@
 # SMD 动画拼接工具（Crowbar 风格 UI · 内嵌 Source 2 工具链）
 
-Windows 图形界面工具，采用 [ZeqMacaw/Crowbar](https://github.com/ZeqMacaw/Crowbar) 的 WinForms 界面风格，提供 SMD 拼接、手臂合并、GLB 动作转 SMD、VPK / Source 2 资源查看与 3D 预览。
+Windows 图形界面工具，采用 [ZeqMacaw/Crowbar](https://github.com/ZeqMacaw/Crowbar) 的 WinForms 界面风格，提供 SMD 拼接、手臂合并、GLB 动作转 SMD、GLB 自带贴图转 VTF/VMT、VPK / SourceBox VPKMOD / Source 2 资源查看与 3D 预览。
 
 ## 下载
 
 - [下载最新版 smd_merge.exe](https://github.com/MinGUWU0139/smd-merge/releases/latest/download/smd_merge.exe)
 
-发布版是单个 EXE（约 122 MB）。`Source2Viewer`（3D 渲染器）、`VRF`（ValveResourceFormat 反编译后端）和 `smd_vpk`（VPK 读取器）都已内嵌在 EXE 里，不需要另外安装。
+发布版是单个 EXE（约 162 MB）。`Source2Viewer`（3D 渲染器）、`VRF`（ValveResourceFormat 反编译后端）、`smd_vpk`（VPK / SourceBox VPKMOD 读取器）、GLB 转 SMD 与 GLB 贴图转 VTF/VMT 转换器都已内嵌在 EXE 里，不需要另外安装。
 
 > 发布版 EXE 超过 GitHub 普通仓库单文件 100 MB 的限制，所以放在 Releases 附件中。仓库里保留完整源码与编译时嵌入的资源。
 >
@@ -51,6 +51,14 @@ Windows 图形界面工具，采用 [ZeqMacaw/Crowbar](https://github.com/ZeqMac
 - `vmdl_c` 等模型可通过内嵌的 Source 2 Viewer 3D 渲染窗口查看（旋转 / 平移 / 缩放）
 - `vnmclip_c` / `vnmskel_c` 动画与骨架资源可直接反编译为 glTF/GLB（保留动画轨道），不再按普通资源输出文本/DMX
 - 导出 `.vnmclip_c` 动作时可勾选“同时导出动作音频”：解析动作内的 `CNmClipDocEvent_Sound` 事件，随 GLB 一起导出 WAV、`audio_events.json` 事件清单和可直接粘贴到 Source 1 模型 QC 的 `*_events.qc` 片段（含帧号与 `AE_CL_PLAYSOUND` 事件）
+- 支持直接打开或拖入 SourceBox `.vpkmod` 模组包：自动解析并缓存内嵌 VPK，显示模组名称、作者/说明及内部文件；目录浏览、搜索、提取、校验、预览与反编译照常使用
+
+### GLB 贴图转 VTF/VMT
+
+- 读取 GLB 自带的 PNG/JPEG 贴图、法线贴图和 ORM 材质信息，生成 Source 1 可用的 VTF 与 VMT
+- 高质量 DXT5（BC3）压缩，保留完整 mipmap 链；支持普通贴图、法线贴图、ORM 参数贴图与去重材质
+- 法线贴图按 Source 1 约定翻 Y；自动生成低反射的武器风格 VMT，可由 ORM 的金属度/粗糙度派生 ENVMASK 与环境反射
+- 可填写 QC 材质路径，用于写入 VMT 的贴图引用；留空则只写文件名
 
 ### 低完整性环境兼容
 
@@ -76,6 +84,7 @@ My Project/             程序集信息与资源
 Resources/              图标、Crowbar 依赖及内嵌运行所需资源
   smd_core.dll            AI 指令接口
   glb2smd.dll             GLB 动作转 SMD 转换器（内嵌资源）
+  glb2vtf.dll             GLB 贴图转 VTF/VMT 转换器（内嵌资源）
   smd_vpk.exe             VPK 读取辅助程序
   smd_vrf.exe.gz          ValveResourceFormat 反编译后端（gzip）
   smd_viewer3d.exe.gz     Source 2 3D 渲染器（gzip）
@@ -85,6 +94,7 @@ tools/
   smd_vpk/                smd_vpk 的 C# 源码
   smd_core/               AI 指令接口源码
   glb_to_smd/             GLB 转 SMD 源码（GlbToSmd.cs）
+  glb_to_vtf/             GLB 贴图转 VTF/VMT 与 DXT5 编码器源码
   smd_viewer3d/           自定义 3D 视口窗体及其入口文件
   low_integrity/          低完整性令牌启动工具源码（测试用）
   third_party/            ValveResourceFormat 许可与声明
@@ -114,6 +124,13 @@ C:\Windows\Microsoft.NET\Framework\v4.0.30319\MSBuild.exe Crowbar.vbproj /t:Buil
 - Source 2 资源解析/渲染基于 [ValveResourceFormat](https://github.com/ValveResourceFormat/ValveResourceFormat)，许可与第三方声明见 [tools/third_party/ValveResourceFormat](tools/third_party/ValveResourceFormat)。
 
 ## 更新记录
+
+### v2.5.0（2026-12-31）
+
+- 新增“GLB贴图转VTF/VMT”页签：从带贴图的 GLB 生成 DXT5 VTF、完整 mipmap 和自动生成的 VMT
+- 支持 ORM 金属度/粗糙度转 ENVMASK，并提供低反射武器风格 VMT；可写入 QC 材质路径
+- VPK 查看器支持 SourceBox `.vpkmod`：自动解包缓存内嵌 VPK并展示模组信息
+- 完善 VPK/Source 2 资源预览、动作音频与批量处理体验
 
 ### v2.4.0（2026-12-25）
 

@@ -95,6 +95,10 @@
       <HintPath>Resources\glb2smd.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <Reference Include="glb2vtf">
+      <HintPath>Resources\glb2vtf.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <Import Include="Microsoft.VisualBasic" />
@@ -976,6 +980,9 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Resources\glb2smd.dll">
       <LogicalName>glb2smd.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\glb2vtf.dll">
+      <LogicalName>glb2vtf.dll</LogicalName>
     </EmbeddedResource>
     <EmbeddedResource Include="Resources\smd_vpk.exe">
       <LogicalName>smd_vpk.exe</LogicalName>

@@ -5,7 +5,7 @@ Imports System.Globalization
 Imports System.IO
 Imports System.Windows.Forms
 
-' SMD 工具页签（拼接 / 手臂重定向 / 手臂合并）
+' SMD 工具页签（拼接 / 手臂合并 / GLB 转 SMD）
 ' 界面控件按 Crowbar 现有 UserControl 的风格手工创建：
 ' 标准 GroupBox + Label + TextBox + Button，系统默认字体与配色。
 
@@ -214,6 +214,159 @@ Public MustInherit Class SmdToolBase
 		Catch ex As Exception
 			ShowWarn("打开位置失败：" & ex.Message)
 		End Try
+	End Sub
+End Class
+
+' GLB 自带贴图 -> 高质量 DXT5 VTF + VMT（内嵌 glb2vtf.dll）
+Public Class SmdGlbTextureUserControl
+	Inherits SmdToolBase
+
+	Private glbBox As TextBox
+	Private outDirBox As TextBox
+	Private materialPathBox As TextBox
+	Private runBtn As Button
+	Private lastAutoOut As String = String.Empty
+
+	Public Sub New()
+		MyBase.New()
+		Dim gIn As GroupBox = AddGroup(Me, "输入模型", 12, 12, 760, 78)
+		glbBox = AddFileBox(gIn, 24, "GLB 模型:", New EventHandler(AddressOf OnBrowseGlb))
+		AddLabel(gIn, "读取 GLB 内嵌 PNG/JPEG 贴图、法线与 ORM 材质信息，可把 GLB 文件直接拖入窗口。", 132, 51)
+
+		Dim gOut As GroupBox = AddGroup(Me, "输出", 12, 102, 760, 124)
+		outDirBox = AddFileBox(gOut, 24, "输出文件夹:", New EventHandler(AddressOf OnBrowseOutDir))
+		AddLabel(gOut, "QC 材质路径:", 14, 62)
+		materialPathBox = New TextBox()
+		materialPathBox.Location = New Point(132, 59)
+		materialPathBox.Size = New Size(496, 22)
+		materialPathBox.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
+		gOut.Controls.Add(materialPathBox)
+		AddLabel(gOut, "写入 VMT 的 $basetexture / $bumpmap / $phongexponenttexture；填 QC 的 $cdmaterials 路径，留空则只写文件名。", 132, 91)
+
+		runBtn = AddRunButton("开始转换", New EventHandler(AddressOf OnRun))
+		runBtn.Location = New Point(12, 240)
+		AddLabel(Me, "高质量输出：DXT5 (BC3) VTF + gloss 高光图；参考 L4D2 武器材质：反照率染色高光、边缘光、弱环境反射。", 132, 245)
+
+		AddLogGroup(282, 278)
+		EnableFileDrop(Me, AddressOf OnFileDrop)
+	End Sub
+
+	Private Function DefaultOutputDir(ByVal glbPath As String) As String
+		Try
+			Dim dir As String = Path.GetDirectoryName(glbPath)
+			Dim stem As String = Path.GetFileNameWithoutExtension(glbPath)
+			If Not String.IsNullOrEmpty(dir) AndAlso Not String.IsNullOrEmpty(stem) Then
+				Return Path.Combine(dir, stem & "_materials")
+			End If
+		Catch
+		End Try
+		Return String.Empty
+	End Function
+
+	Private Sub SetSuggestedOutput(ByVal suggested As String)
+		If String.IsNullOrEmpty(suggested) Then Return
+		Dim cur As String = outDirBox.Text.Trim()
+		If cur.Length = 0 OrElse String.Equals(cur, lastAutoOut, StringComparison.OrdinalIgnoreCase) Then
+			outDirBox.Text = suggested
+			lastAutoOut = suggested
+		End If
+	End Sub
+
+	Private Sub OnFileDrop(ByVal sender As Object, ByVal e As DragEventArgs)
+		Dim dropped As String() = DroppedFilePaths(e)
+		If dropped.Length = 0 Then Return
+		If sender Is outDirBox Then
+			For Each p As String In dropped
+				Dim dir As String = p
+				If File.Exists(p) Then dir = Path.GetDirectoryName(p)
+				If Not String.IsNullOrEmpty(dir) AndAlso Directory.Exists(dir) Then
+					outDirBox.Text = GetFullPathSafe(dir)
+					lastAutoOut = String.Empty
+					Return
+				End If
+			Next
+			Return
+		End If
+		For Each p As String In dropped
+			If File.Exists(p) AndAlso String.Equals(Path.GetExtension(p), ".glb", StringComparison.OrdinalIgnoreCase) Then
+				Dim full As String = GetFullPathSafe(p)
+				glbBox.Text = full
+				SetSuggestedOutput(DefaultOutputDir(full))
+				Return
+			End If
+		Next
+		ShowWarn("请拖入 .glb 模型文件。")
+	End Sub
+
+	Private Sub OnBrowseGlb(ByVal sender As Object, ByVal e As EventArgs)
+		Using d As New OpenFileDialog()
+			d.Title = "选择自带贴图的 GLB 模型"
+			d.Filter = "GLB 模型 (*.glb)|*.glb|所有文件 (*.*)|*.*"
+			d.Multiselect = False
+			Try
+				Dim cur As String = glbBox.Text.Trim()
+				If cur.Length > 0 Then
+					Dim dir As String = Path.GetDirectoryName(cur)
+					If dir IsNot Nothing AndAlso Directory.Exists(dir) Then d.InitialDirectory = dir
+				End If
+			Catch
+			End Try
+			If d.ShowDialog(Me.FindForm()) = DialogResult.OK Then
+				glbBox.Text = d.FileName
+				SetSuggestedOutput(DefaultOutputDir(d.FileName))
+			End If
+		End Using
+	End Sub
+
+	Private Sub OnBrowseOutDir(ByVal sender As Object, ByVal e As EventArgs)
+		Using d As New FolderBrowserDialog()
+			d.Description = "选择 VTF / VMT 输出文件夹"
+			d.ShowNewFolderButton = True
+			Try
+				Dim cur As String = outDirBox.Text.Trim()
+				If cur.Length > 0 AndAlso Directory.Exists(cur) Then d.SelectedPath = cur
+			Catch
+			End Try
+			If d.ShowDialog(Me.FindForm()) = DialogResult.OK Then
+				outDirBox.Text = d.SelectedPath
+				lastAutoOut = String.Empty
+			End If
+		End Using
+	End Sub
+
+	Private Sub OnRun(ByVal sender As Object, ByVal e As EventArgs)
+		Dim glbPath As String = glbBox.Text.Trim().Trim(""""c)
+		If glbPath.Length = 0 OrElse Not File.Exists(glbPath) Then
+			ShowWarn("请选择存在的 GLB 模型文件。")
+			Return
+		End If
+		Dim outDir As String = outDirBox.Text.Trim().Trim(""""c)
+		If outDir.Length = 0 Then
+			outDir = DefaultOutputDir(glbPath)
+			outDirBox.Text = outDir
+			lastAutoOut = outDir
+		End If
+		If outDir.Length = 0 Then
+			ShowWarn("请选择输出文件夹。")
+			Return
+		End If
+		Dim qcMaterialPath As String = materialPathBox.Text.Trim()
+		Dim oldCursor As Cursor = Me.Cursor
+		runBtn.Enabled = False
+		Me.Cursor = Cursors.WaitCursor
+		Dim errorText As String = String.Empty
+		Try
+			AppendLog("开始 GLB 贴图转 VTF/VMT: " & DateTime.Now.ToString("HH:mm:ss"))
+			SmdGlbTextureConverter.ConvertFile(glbPath, outDir, qcMaterialPath, Sub(msg As String) AppendLog(msg))
+			AppendLog("完成。")
+		Catch ex As Exception
+			errorText = ex.Message
+			AppendLog("错误: GLB 贴图转换失败：" & errorText)
+		Finally
+			Me.Cursor = oldCursor
+			runBtn.Enabled = True
+		End Try
+		If errorText.Length > 0 Then ShowWarn("GLB 贴图转换失败：" & errorText)
 	End Sub
 End Class
 
